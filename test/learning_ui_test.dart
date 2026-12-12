@@ -31,27 +31,61 @@ void main() {
     );
   }
 
-  testWidgets('Home menampilkan statistik game pengganti tiga kartu lama',
+  testWidgets('Home tampil ringkas dengan 4 tab navigasi penuh dan tombol SOS',
       (tester) async {
     await setPhoneSize(tester, const Size(390, 844));
 
     await tester.pumpWidget(wrap(const HomeScreen()));
     await tester.pump(const Duration(milliseconds: 700));
 
-    expect(find.text('Kuis Siaga'), findsOneWidget);
-    expect(find.text('Drop & Cover'), findsWidgets);
-    expect(find.text('Lencana'), findsWidgets);
+    // Kartu terpadu Petualangan Hari Ini + progres 4 pilar + tombol cepat SOS.
+    expect(find.text('PETUALANGAN HARI INI'), findsOneWidget);
+    expect(find.text('0% · 0/4'), findsOneWidget);
+    expect(find.text('SOS'), findsWidgets);
 
-    // Menu Main & Belajar sudah dihapus dari navigasi bawah agar
-    // lencana hanya didapat lewat alur belajar bertahap.
+    // Menu utama 2x2 dan simulasi unggulan tampil tanpa duplikasi.
+    expect(find.text('MENU UTAMA'), findsOneWidget);
+    expect(find.text('Modul Belajar'), findsOneWidget);
+    expect(find.text('Video Edukasi'), findsOneWidget);
+    expect(find.text('Arena Game'), findsOneWidget);
+    expect(find.text('Kuis Pahlawan'), findsOneWidget);
+    expect(find.text('SIMULASI UNGGULAN'), findsOneWidget);
+    expect(find.text('Simulasi Gempa 7.2 SR'), findsWidgets);
+    expect(find.text('FAKTA SIAGA'), findsOneWidget);
+
+    // Seksi duplikat lama sudah dihapus.
+    expect(find.text('SIAGA HARI INI'), findsNothing);
+    expect(find.text('MISI LATIHAN CEPAT'), findsNothing);
+    expect(find.text('Progress Hari Ini'), findsNothing);
+
+    // 4 tab penuh di navigasi bawah.
     expect(find.text('Beranda'), findsOneWidget);
-    expect(find.text('Darurat'), findsOneWidget);
-    expect(find.text('Main'), findsNothing);
-    expect(find.text('Belajar'), findsNothing);
+    expect(find.text('Belajar'), findsOneWidget);
+    expect(find.text('Game'), findsOneWidget);
+    expect(find.text('Lencana'), findsOneWidget);
 
-    expect(find.text('Titik Kumpul'), findsNothing);
-    expect(find.text('Tas Siaga'), findsNothing);
-    expect(find.text('Info BMKG'), findsNothing);
+    // Pindah ke tab Belajar dan ganti sub-tab Modul -> Video.
+    await tester.tap(find.text('Belajar'));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('PUSAT BELAJAR'), findsOneWidget);
+    expect(find.text('PROGRES MODUL'), findsOneWidget);
+
+    await tester.tap(find.text('Video (4)'));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('PROGRES VIDEO'), findsOneWidget);
+
+    // Pindah ke tab Game.
+    await tester.tap(find.text('Game'));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Arena Game Siaga Gempa'), findsOneWidget);
+
+    // Pindah ke tab Lencana (halaman penuh, bukan dialog).
+    await tester.tap(find.text('Lencana'));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('LENCANA SIAGA'), findsOneWidget);
+    expect(find.text('KOLEKSI LENCANA'), findsOneWidget);
+    expect(find.text('0/8 Terbuka'), findsOneWidget);
+
     expect(tester.takeException(), isNull);
   });
 

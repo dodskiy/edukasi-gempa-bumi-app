@@ -23,7 +23,7 @@ class SiGempaMalutApp extends StatelessWidget {
       title: 'App Edukasi Bencana Gempa Bumi Bagi Siswa SD di Maluku Utara',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
-      home: const SplashScreen(), 
+      home: const SplashScreen(),
     );
   }
 }

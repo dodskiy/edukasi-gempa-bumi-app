@@ -1,18 +1,10 @@
 import 'dart:async';
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../data/emergency_data.dart';
-
-class _KidColors {
-  static const skyLight = Color(0xFFE6F1FB);
-  static const skyMid = Color(0xFFB5D4F4);
-  static const skyBorder = Color(0xFF85B7EB);
-  static const blueMain = Color(0xFF378ADD);
-  static const blueDark = Color(0xFF185FA5);
-  static const blueDarkest = Color(0xFF042C53);
-  static const white = Colors.white;
-}
+import '../../models/emergency_model.dart';
+import '../../theme/app_palette.dart';
+import '../../widgets/seismic_ui.dart';
 
 class EmergencyScreen extends StatefulWidget {
   const EmergencyScreen({super.key});
@@ -21,10 +13,21 @@ class EmergencyScreen extends StatefulWidget {
   State<EmergencyScreen> createState() => _EmergencyScreenState();
 }
 
-class _EmergencyScreenState extends State<EmergencyScreen> {
+class _EmergencyScreenState extends State<EmergencyScreen>
+    with SingleTickerProviderStateMixin {
   bool _isSirenActive = false;
   Timer? _sirenFlashTimer;
   bool _flashColorState = false;
+  late final AnimationController _waveController;
+
+  @override
+  void initState() {
+    super.initState();
+    _waveController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    );
+  }
 
   void _toggleSiren() {
     setState(() {
@@ -33,6 +36,7 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
 
     if (_isSirenActive) {
       HapticFeedback.heavyImpact();
+      _waveController.repeat();
       _sirenFlashTimer =
           Timer.periodic(const Duration(milliseconds: 350), (timer) {
         if (!mounted) return;
@@ -43,6 +47,7 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
       });
     } else {
       _sirenFlashTimer?.cancel();
+      _waveController.stop();
       _flashColorState = false;
     }
   }
@@ -50,356 +55,341 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
   @override
   void dispose() {
     _sirenFlashTimer?.cancel();
+    _waveController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: _KidColors.white,
-      appBar: AppBar(
-        title: const Text('Sahabat Siaga'),
-        backgroundColor: _KidColors.blueMain,
-        foregroundColor: Colors.white,
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16.0),
+    return SeismicScreenShell(
+      outerColor: AppPalette.outerCanvas,
+      innerColor: AppPalette.quakeBgBottom,
+      child: Column(
         children: [
-          // ---------------- HEADER MASKOT ----------------
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 22),
-            decoration: BoxDecoration(
-              color: _KidColors.skyLight,
-              borderRadius: BorderRadius.circular(24),
-            ),
-            child: Column(
-              children: [
-                const _HeroMascot(size: 92),
-                const SizedBox(height: 10),
-                const Text(
-                  'Halo, aku Sahabat Siaga!',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                    color: _KidColors.blueDarkest,
+          SeismicHeaderBar(
+            eyebrow: 'KONTAK & SIRENE SIAGA',
+            title: 'DARURAT GEMPA',
+            subtitle:
+                'Latihan respon cepat sirene dan nomor penting wilayah Maluku Utara.',
+            onBack: () => Navigator.pop(context),
+            trailing: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: AppPalette.seismoRed.withValues(alpha: 0.2),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: AppPalette.seismoRed.withValues(alpha: 0.6),
+                ),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.emergency_rounded,
+                    size: 14,
+                    color: AppPalette.sunny,
                   ),
+                  SizedBox(width: 5),
+                  Text(
+                    'SOS 112',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w900,
+                      color: Colors.white,
+                      letterSpacing: 0.6,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Expanded(
+            child: ListView(
+              physics: const BouncingScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+              children: [
+                _buildSirenCard(),
+                const SizedBox(height: 22),
+                Row(
+                  children: [
+                    Container(
+                      width: 4,
+                      height: 18,
+                      decoration: BoxDecoration(
+                        color: AppPalette.seismoRed,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'KALAU BUTUH BANTUAN, HUBUNGI',
+                        style: antonStyle(
+                          size: 17,
+                          color: Colors.white,
+                          letterSpacing: 0.9,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 3),
-                const Text(
-                  'Aku bantu kamu belajar aman, ya',
-                  style: TextStyle(fontSize: 12.5, color: _KidColors.blueDark),
-                ),
+                const SizedBox(height: 12),
+                ...EmergencyData.contacts.map(_buildContactCard),
               ],
             ),
           ),
-          const SizedBox(height: 18),
+        ],
+      ),
+    );
+  }
 
-          // ---------------- KARTU LATIHAN SIRENE ----------------
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: _isSirenActive
-                  ? (_flashColorState ? _KidColors.skyMid : _KidColors.skyLight)
-                  : Colors.white,
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: _KidColors.skyBorder, width: 1.5),
+  Widget _buildSirenCard() {
+    final bool flash = _isSirenActive && _flashColorState;
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: flash
+              ? [const Color(0xFF6B1810), const Color(0xFF330C08)]
+              : [AppPalette.quakeCardTop, AppPalette.quakeCardBottom],
+        ),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+          color: _isSirenActive
+              ? AppPalette.seismoRed
+              : Colors.white.withValues(alpha: 0.14),
+          width: _isSirenActive ? 2 : 1.4,
+        ),
+        boxShadow: [
+          AppPalette.darkCardShadow,
+          if (_isSirenActive)
+            BoxShadow(
+              color: AppPalette.seismoRed.withValues(alpha: 0.32),
+              blurRadius: 22,
+              offset: const Offset(0, 8),
             ),
-            child: Column(
-              children: [
-                Container(
-                  width: 70,
-                  height: 70,
-                  decoration: BoxDecoration(
-                    color: _KidColors.skyLight,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: _KidColors.skyMid, width: 1.5),
-                  ),
-                  child: Icon(
-                    _isSirenActive
-                        ? Icons.notifications_active_rounded
-                        : Icons.notifications_none_rounded,
-                    size: 34,
-                    color: _KidColors.blueDark,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  _isSirenActive
-                      ? 'Sirene latihan sedang bunyi!'
-                      : 'Yuk latihan bunyi sirene',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    color: _KidColors.blueDarkest,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  _isSirenActive
-                      ? 'Ayo tiarap, lindungi kepala, dan berpegangan seperti latihan.'
-                      : 'Tekan tombol biru ini kalau mau coba, ya!',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                      fontSize: 12.5, color: _KidColors.blueDark, height: 1.4),
-                ),
-                const SizedBox(height: 14),
-                ElevatedButton.icon(
-                  onPressed: _toggleSiren,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor:
-                        _isSirenActive ? Colors.white : _KidColors.blueMain,
-                    foregroundColor:
-                        _isSirenActive ? _KidColors.blueMain : Colors.white,
-                    side: _isSirenActive
-                        ? const BorderSide(
-                            color: _KidColors.blueMain, width: 1.5)
-                        : null,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 22, vertical: 12),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(30)),
-                  ),
-                  icon: Icon(_isSirenActive
-                      ? Icons.stop_rounded
-                      : Icons.play_arrow_rounded),
-                  label: Text(
-                      _isSirenActive ? 'Selesai latihan' : 'Coba sekarang'),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 22),
-          const Row(
+        ],
+      ),
+      child: Column(
+        children: [
+          Row(
             children: [
-              Icon(Icons.favorite_rounded,
-                  color: _KidColors.blueMain, size: 20),
-              SizedBox(width: 8),
-              Text(
-                'Kalau butuh bantuan, hubungi',
-                style: TextStyle(
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w800,
-                  color: _KidColors.blueDarkest,
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: _isSirenActive
+                      ? AppPalette.seismoRed
+                      : AppPalette.seismoRed.withValues(alpha: 0.18),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: AppPalette.seismoRed.withValues(alpha: 0.7),
+                    width: 1.5,
+                  ),
+                ),
+                child: Icon(
+                  _isSirenActive
+                      ? Icons.notifications_active_rounded
+                      : Icons.campaign_rounded,
+                  size: 28,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _isSirenActive ? 'MODE LATIHAN AKTIF' : 'SIMULASI SIRENE',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w900,
+                        color: _isSirenActive
+                            ? AppPalette.sunny
+                            : AppPalette.coral,
+                        letterSpacing: 1.5,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      _isSirenActive
+                          ? 'Sirene latihan sedang bunyi!'
+                          : 'Yuk latihan bunyi sirene',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w900,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
           const SizedBox(height: 12),
-
-          // ---------------- LIST KONTAK (biru-putih) ----------------
-          ...EmergencyData.contacts.map((contact) {
-            return Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: _KidColors.skyLight,
-                borderRadius: BorderRadius.circular(18),
+          SizedBox(
+            height: 34,
+            width: double.infinity,
+            child: AnimatedBuilder(
+              animation: _waveController,
+              builder: (context, _) => CustomPaint(
+                painter: SeismicWavePainter(
+                  color: _isSirenActive
+                      ? AppPalette.seismoRed
+                      : AppPalette.sunny.withValues(alpha: 0.45),
+                  phase: _waveController.value,
+                  amplitude: _isSirenActive ? 1.0 : 0.35,
+                ),
               ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 42,
-                    height: 42,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      shape: BoxShape.circle,
-                      border:
-                          Border.all(color: _KidColors.skyBorder, width: 1.5),
-                    ),
-                    child: Icon(contact.icon,
-                        color: _KidColors.blueDark, size: 21),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          contact.name,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 13.5,
-                            color: _KidColors.blueDarkest,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${contact.phoneNumber} (${contact.region})',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            color: _KidColors.blueDark,
-                            fontSize: 12.5,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          contact.description,
-                          style: TextStyle(
-                              fontSize: 11.5,
-                              color:
-                                  _KidColors.blueDark.withValues(alpha: 0.75)),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    width: 34,
-                    height: 34,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      shape: BoxShape.circle,
-                      border:
-                          Border.all(color: _KidColors.skyBorder, width: 1.5),
-                    ),
-                    child: IconButton(
-                      padding: EdgeInsets.zero,
-                      iconSize: 16,
-                      icon: const Icon(Icons.copy_rounded,
-                          color: _KidColors.blueDark),
-                      tooltip: 'Salin nomor',
-                      onPressed: () {
-                        Clipboard.setData(
-                            ClipboardData(text: contact.phoneNumber));
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content:
-                                Text('Nomor ${contact.name} sudah disalin!'),
-                            backgroundColor: _KidColors.blueMain,
-                            duration: const Duration(seconds: 2),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            );
-          }),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            _isSirenActive
+                ? 'Ayo merunduk, lindungi kepala, dan berpegangan seperti latihan.'
+                : 'Tekan tombol di bawah untuk menguji getaran sirene peringatan gempa.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 12.5,
+              color: AppPalette.textMutedDark,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 16),
+          TactileButton(
+            label: _isSirenActive ? 'Selesai latihan' : 'Coba sekarang',
+            leadingIcon:
+                _isSirenActive ? Icons.stop_rounded : Icons.play_arrow_rounded,
+            trailingIcon: null,
+            gradient: _isSirenActive
+                ? AppPalette.sunnyGradient
+                : AppPalette.ctaGradient,
+            shadowColor:
+                _isSirenActive ? AppPalette.sunnyDark : AppPalette.crimsonDark,
+            glowColor:
+                _isSirenActive ? AppPalette.sunny : AppPalette.seismoRed,
+            textColor: _isSirenActive ? AppPalette.navy : Colors.white,
+            height: 50,
+            onTap: _toggleSiren,
+          ),
         ],
       ),
     );
   }
-}
 
-class _HeroMascot extends StatelessWidget {
-  final double size;
-  const _HeroMascot({required this.size});
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: size,
-      height: size,
-      child: CustomPaint(
-        painter: _HeroMascotPainter(),
+  Widget _buildContactCard(EmergencyContact contact) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: darkCardDecoration(borderColor: AppPalette.quakeBorder),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              gradient: AppPalette.ctaGradient,
+              borderRadius: BorderRadius.circular(13),
+              boxShadow: const [
+                BoxShadow(
+                  color: AppPalette.crimsonDark,
+                  offset: Offset(0, 3),
+                  blurRadius: 0,
+                ),
+              ],
+            ),
+            child: Icon(contact.icon, color: Colors.white, size: 22),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  contact.name,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w900,
+                    fontSize: 13.5,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: AppPalette.sunny.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: AppPalette.sunny.withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: Text(
+                    '${contact.phoneNumber} • ${contact.region}',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: AppPalette.sunny,
+                      fontSize: 11.5,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  contact.description,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: AppPalette.textMutedDark,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Material(
+            color: Colors.white.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(12),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () {
+                Clipboard.setData(ClipboardData(text: contact.phoneNumber));
+                ScaffoldMessenger.of(context)
+                  ..removeCurrentSnackBar()
+                  ..showSnackBar(
+                    SnackBar(
+                      behavior: SnackBarBehavior.floating,
+                      backgroundColor: AppPalette.crimson,
+                      content: Text('Nomor ${contact.name} sudah disalin!'),
+                      duration: const Duration(seconds: 2),
+                    ),
+                  );
+              },
+              child: Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.14),
+                  ),
+                ),
+                child: const Icon(
+                  Icons.copy_rounded,
+                  color: AppPalette.sunny,
+                  size: 18,
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
-}
-
-class _HeroMascotPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-    final center = Offset(w / 2, h / 2);
-
-    // Jubah — bentuk membulat di belakang badan.
-    final capePaint = Paint()..color = _KidColors.blueDark;
-    final capePath = Path()
-      ..moveTo(w * 0.28, h * 0.42)
-      ..lineTo(w * 0.08, h * 0.95)
-      ..quadraticBezierTo(w * 0.5, h * 1.05, w * 0.92, h * 0.95)
-      ..lineTo(w * 0.72, h * 0.42)
-      ..close();
-    canvas.drawPath(capePath, capePaint);
-
-    // Badan — lingkaran biru utama.
-    final badanPaint = Paint()..color = _KidColors.blueMain;
-    canvas.drawCircle(center, w * 0.42, badanPaint);
-
-    // Lencana bintang di dada.
-    final starPaint = Paint()..color = Colors.white;
-    final starPath = _buatBintang(
-      pusat: Offset(center.dx, center.dy + h * 0.16),
-      radiusLuar: w * 0.09,
-      radiusDalam: w * 0.04,
-    );
-    canvas.drawPath(starPath, starPaint);
-
-    // Wajah — lingkaran putih kecil sebagai dasar wajah.
-    final wajahPaint = Paint()..color = Colors.white;
-    final wajahCenter = Offset(center.dx, center.dy - h * 0.06);
-    canvas.drawCircle(wajahCenter, w * 0.26, wajahPaint);
-
-    // Mata — dua lingkaran kecil biru tua.
-    final mataPaint = Paint()..color = _KidColors.blueDarkest;
-    canvas.drawCircle(
-        Offset(wajahCenter.dx - w * 0.09, wajahCenter.dy - h * 0.02),
-        w * 0.028,
-        mataPaint);
-    canvas.drawCircle(
-        Offset(wajahCenter.dx + w * 0.09, wajahCenter.dy - h * 0.02),
-        w * 0.028,
-        mataPaint);
-
-    // Senyum — busur sederhana.
-    final senyumPaint = Paint()
-      ..color = _KidColors.blueDarkest
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = w * 0.02
-      ..strokeCap = StrokeCap.round;
-    final senyumRect = Rect.fromCenter(
-      center: Offset(wajahCenter.dx, wajahCenter.dy + h * 0.02),
-      width: w * 0.22,
-      height: w * 0.18,
-    );
-    canvas.drawArc(senyumRect, 0.25, 2.6, false, senyumPaint);
-
-    // Pipi merona — dua lingkaran tipis transparan.
-    final pipiPaint = Paint()
-      ..color = const Color(0xFFF0997B).withValues(alpha: 0.5);
-    canvas.drawCircle(
-        Offset(wajahCenter.dx - w * 0.17, wajahCenter.dy + h * 0.05),
-        w * 0.035,
-        pipiPaint);
-    canvas.drawCircle(
-        Offset(wajahCenter.dx + w * 0.17, wajahCenter.dy + h * 0.05),
-        w * 0.035,
-        pipiPaint);
-  }
-
-  /// Menggambar bentuk bintang lima titik menggunakan dart:math untuk
-  /// menghitung posisi tiap sudutnya.
-  Path _buatBintang({
-    required Offset pusat,
-    required double radiusLuar,
-    required double radiusDalam,
-  }) {
-    const jumlahSudut = 5;
-    final path = Path();
-    for (int i = 0; i < jumlahSudut * 2; i++) {
-      final radius = i.isEven ? radiusLuar : radiusDalam;
-      final sudut = (i * math.pi) / jumlahSudut - math.pi / 2;
-      final titik = Offset(
-        pusat.dx + radius * math.cos(sudut),
-        pusat.dy + radius * math.sin(sudut),
-      );
-      if (i == 0) {
-        path.moveTo(titik.dx, titik.dy);
-      } else {
-        path.lineTo(titik.dx, titik.dy);
-      }
-    }
-    path.close();
-    return path;
-  }
-
-  @override
-  bool shouldRepaint(covariant _HeroMascotPainter oldDelegate) => false;
 }

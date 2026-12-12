@@ -1,12 +1,14 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import '../../data/user_progress_manager.dart';
 import '../../theme/app_palette.dart';
-import '../../widgets/turtle_painter.dart';
+import '../../widgets/seismic_ui.dart';
 import 'earthquake_quiz_screen.dart';
+import 'student_2d_rig.dart';
 
 class EarthquakeSimulationGameScreen extends StatefulWidget {
   const EarthquakeSimulationGameScreen({super.key});
@@ -32,12 +34,15 @@ enum QuakePhase {
 }
 
 class Particle {
-  final String type; // 'shard', 'dust'
+  final String type; // 'shard', 'dust', 'ceiling_dust'
   double x;
   double y;
   double vx;
   double vy;
+  double z;
+  double vz;
   int life;
+  final int maxLife;
   double rot;
   double vr;
   double r;
@@ -49,10 +54,13 @@ class Particle {
     required this.vx,
     required this.vy,
     required this.life,
+    this.z = 3.0,
+    this.vz = 0.0,
+    int? maxLife,
     this.rot = 0.0,
     this.vr = 0.0,
     this.r = 2.0,
-  });
+  }) : maxLife = maxLife ?? life;
 }
 
 class LevelConfig {
@@ -61,16 +69,14 @@ class LevelConfig {
   final String subtitle;
   final List<List<String>> map;
   final Point<int> startPos;
-  final int mainQuakeTurns;
-  final int aftershockTurns; // 0 kalau level tidak punya aftershock
+  final int mainQuakeDurationMs;
+  final int aftershockDurationMs; // 0 kalau level tidak punya aftershock
   final double damageMultiplier;
   final int startHp;
   final double
       passHpRatio; // rasio HP minimum saat lulus (0.0 = tidak ada syarat selain >0)
   final bool hasAftershock;
   final int calmTurnsBeforeAftershock; // jeda "aman" sebelum aftershock dipicu
-  final bool
-      timedQuake; // true = gempa berjalan seiring waktu (tidak harus melangkah)
 
   const LevelConfig({
     required this.levelNumber,
@@ -78,14 +84,13 @@ class LevelConfig {
     required this.subtitle,
     required this.map,
     required this.startPos,
-    required this.mainQuakeTurns,
-    required this.aftershockTurns,
+    required this.mainQuakeDurationMs,
+    required this.aftershockDurationMs,
     required this.damageMultiplier,
     required this.startHp,
     required this.passHpRatio,
     required this.hasAftershock,
     required this.calmTurnsBeforeAftershock,
-    this.timedQuake = false,
   });
 }
 
@@ -94,48 +99,50 @@ class _EarthquakeSimulationGameScreenState
     with SingleTickerProviderStateMixin {
   static const double tileSize = 27.0;
 
+  // Level 1: Kelas (kiri) -> Pintu keluar D(6,3) -> Jalur lurus G(7,3) -> G(8,3) -> X(9,3)
   static const List<List<String>> _mapLevel1 = [
-    ['#', '#', '#', '#', '#', '#', '#', '#'],
-    ['#', 'K', 'M', 'K', 'M', 'K', '#', '#'],
-    ['#', '.', 'M', '.', 'M', '.', '#', '#'],
-    ['#', '.', 'M', '.', 'M', '.', 'D', 'G'],
-    ['#', '.', 'M', '.', 'M', '.', '#', 'G'],
-    ['#', '#', '#', '#', '#', '#', '#', 'X'],
+    ['#', '#', '#', '#', '#', '#', '#', 'G', 'G', 'G'],
+    ['#', 'K', 'M', 'K', 'M', 'K', '#', 'G', 'G', 'G'],
+    ['#', '.', 'M', '.', 'M', '.', '#', 'G', 'G', 'G'],
+    ['#', '.', 'M', '.', 'M', '.', 'D', 'G', 'G', 'X'],
+    ['#', '.', 'M', '.', 'M', '.', '#', 'G', 'G', 'G'],
+    ['#', '#', '#', '#', '#', '#', '#', 'G', 'G', 'G'],
   ];
 
+  // Level 2: Koridor sekolah -> Jalur lurus row 5: D(9,5) -> G(10,5) -> X(11,5)
   static const List<List<String>> _mapLevel2 = [
-    ['#', '#', '#', '#', '#', '#', '#', '#', '#', '#'],
-    ['#', 'K', 'M', 'K', 'M', '.', '#', 'M', 'M', '#'],
-    ['#', '.', 'M', '.', 'M', '.', 'D', 'M', 'M', '#'],
-    ['#', '.', 'M', '.', 'M', '.', '.', '.', '.', '#'],
-    ['#', '#', '.', '#', '#', '#', '#', 'D', '.', '#'],
-    ['#', 'M', 'M', '#', 'M', 'M', '.', 'M', 'M', '#'],
-    ['#', 'M', 'M', '#', 'M', 'K', '.', 'M', 'M', '#'],
-    ['#', '#', '#', '#', 'D', '#', '#', 'D', 'G', 'X'],
+    ['#', '#', '#', '#', '#', '#', '#', '#', '#', '#', 'G', 'G'],
+    ['#', 'K', 'M', 'K', 'M', '.', '#', 'M', 'M', '#', 'G', 'G'],
+    ['#', '.', 'M', '.', 'M', '.', 'D', 'M', 'M', '#', 'G', 'G'],
+    ['#', '.', 'M', '.', 'M', '.', '.', '.', '.', '#', 'G', 'G'],
+    ['#', '#', '.', '#', '#', '#', '#', 'D', '.', '#', 'G', 'G'],
+    ['#', 'M', 'M', '#', 'M', 'M', '.', '.', '.', 'D', 'G', 'X'],
+    ['#', 'M', 'M', '#', 'M', 'K', '.', 'M', '.', '#', 'G', 'G'],
+    ['#', '#', '#', '#', '#', '#', '#', '#', '#', '#', 'G', 'G'],
   ];
 
-  // Level 3: Kelas (atas) → pintu kelas → koridor → PINTU KELUAR (hijau)
-  //          → jalur rumput → TITIK KUMPUL (bendera)
+  // Level 3: Kelas (atas) -> Pintu kelas D(4,4) -> Koridor lurus row 5
+  //          -> Pintu keluar D(8,5) -> Jalur lurus G(9,5) -> G(10,5) -> X(11,5)
   static const List<List<String>> _mapLevel3 = [
-    ['#', '#', '#', '#', '#', '#', '#', '#', '#', '#'],
-    ['#', 'K', 'M', '.', 'M', '.', 'M', 'K', '#', '#'],
-    ['#', '.', 'M', '.', 'M', '.', 'M', '.', '#', '#'],
-    ['#', '.', '.', '.', '.', '.', '.', '.', '#', '#'],
-    ['#', '#', '#', '#', 'D', '#', '#', '#', '#', '#'],
-    ['#', 'M', '.', '.', '.', '.', 'K', 'M', 'D', 'G'],
-    ['#', 'M', '.', '.', '.', '.', '.', 'M', '#', 'G'],
-    ['#', '#', '#', '#', '#', '#', '#', '#', '#', 'X'],
+    ['#', '#', '#', '#', '#', '#', '#', '#', '#', 'G', 'G', 'G'],
+    ['#', 'K', 'M', '.', 'M', '.', 'M', 'K', '#', 'G', 'G', 'G'],
+    ['#', '.', 'M', '.', 'M', '.', 'M', '.', '#', 'G', 'G', 'G'],
+    ['#', '.', '.', '.', '.', '.', '.', '.', '#', 'G', 'G', 'G'],
+    ['#', '#', '#', '#', 'D', '#', '#', '#', '#', 'G', 'G', 'G'],
+    ['#', 'M', '.', '.', '.', '.', '.', '.', 'D', 'G', 'G', 'X'],
+    ['#', 'M', '.', '.', '.', '.', 'K', 'M', '#', 'G', 'G', 'G'],
+    ['#', '#', '#', '#', '#', '#', '#', '#', '#', 'G', 'G', 'G'],
   ];
 
   late final List<LevelConfig> _levels = [
     const LevelConfig(
       levelNumber: 1,
       title: 'LEVEL 1 — RUANG KELAS',
-      subtitle: 'Pengenalan Drop, Cover & Hold On',
+      subtitle: 'Pengenalan Drop, Cover & Hold On (Gempa 10 Detik)',
       map: _mapLevel1,
       startPos: Point(1, 2),
-      mainQuakeTurns: 5,
-      aftershockTurns: 0,
+      mainQuakeDurationMs: 10000,
+      aftershockDurationMs: 0,
       damageMultiplier: 1.0,
       startHp: 100,
       passHpRatio: 0.0,
@@ -145,11 +152,11 @@ class _EarthquakeSimulationGameScreenState
     const LevelConfig(
       levelNumber: 2,
       title: 'LEVEL 2 — KORIDOR SEKOLAH',
-      subtitle: 'Ruangan lebih luas, guncangan lebih kuat',
+      subtitle: 'Ruangan lebih luas, gempa 10 detik lalu evakuasi lurus',
       map: _mapLevel2,
       startPos: Point(1, 2),
-      mainQuakeTurns: 7,
-      aftershockTurns: 0,
+      mainQuakeDurationMs: 10000,
+      aftershockDurationMs: 0,
       damageMultiplier: 1.25,
       startHp: 100,
       passHpRatio: 0.30,
@@ -159,17 +166,16 @@ class _EarthquakeSimulationGameScreenState
     const LevelConfig(
       levelNumber: 3,
       title: 'LEVEL 3 — GEDUNG SEKOLAH',
-      subtitle: 'Waspada gempa susulan setelah guncangan utama!',
+      subtitle: 'Gempa 10 detik + waspada susulan singkat 3 detik saat keluar!',
       map: _mapLevel3,
       startPos: Point(1, 2),
-      mainQuakeTurns: 6,
-      aftershockTurns: 3,
+      mainQuakeDurationMs: 10000,
+      aftershockDurationMs: 3000,
       damageMultiplier: 1.4,
       startHp: 80,
       passHpRatio: 0.30,
       hasAftershock: true,
       calmTurnsBeforeAftershock: 4,
-      timedQuake: true,
     ),
   ];
 
@@ -195,26 +201,42 @@ class _EarthquakeSimulationGameScreenState
   bool get _quakeActive =>
       _quakePhase == QuakePhase.mainQuake ||
       _quakePhase == QuakePhase.aftershock;
-  int _quakeTurnsLeft = 0;
+  int _quakeRemainingMs = 0; // sisa durasi gempa real-time (10 detik / 3 detik)
+  int _lastDisplayedDeciSec = -1;
+  int _quakeHazardClockMs = 0; // interval evaluasi bahaya kaca & skor
   int _calmTurnsLeft = 0;
   bool _quakeHappened = false;
   bool _gameOver = false;
+  double _doorOpenT = 0.25; // 0.25 = sedikit terbuka saat aman, 1.0 = terbuka lebar evakuasi
+
+  // Notifier terpisah agar animasi 60/120fps TIDAK memanggil setState seluruh layar!
+  final ValueNotifier<int> _canvasTick = ValueNotifier<int>(0);
+  final ValueNotifier<int> _hudTick = ValueNotifier<int>(0);
+  final _SimCanvasData _canvasData = _SimCanvasData();
+  List<Point<int>> _evacuationGuide = const [];
 
   // Status Drop, Cover & Hold On — sekarang bertahap
   ShelterStage _shelterStage = ShelterStage.none;
   bool get _isSheltered => _shelterStage != ShelterStage.none;
   bool get _isHolding => _shelterStage == ShelterStage.holdOn;
 
-  // Animation State
+  // Animation & Continuous Movement State
   late Ticker _ticker;
   int _animTime = 0;
   Duration _lastElapsed = Duration.zero;
-  int _quakeClockMs = 0; // penghitung waktu gempa (untuk level timedQuake)
-  static const int _quakeStepMs = 1100; // 1 "langkah gempa" tiap 1,1 detik
+  static const int _quakeHazardIntervalMs = 1000;
+  static const double _walkTilesPerSec = 4.6;
   double _screenShake = 0.0;
   int _flashT = 0;
   final List<Particle> _particles = [];
   final Random _random = Random();
+  final Student2DPoseState _poseState = Student2DPoseState();
+  Point<int>? _heldDir;
+  Point<int>? _queuedDir;
+  final List<Point<int>> _autoPath = [];
+  Point<int>? _tapGoalTile;
+  int _ceilingDustAccumMs = 0;
+  int _footDustAccumMs = 0;
 
   // Dialog State
   String _dialogText =
@@ -272,7 +294,6 @@ class _EarthquakeSimulationGameScreenState
 
   Future<void> _runPostTest() async {
     final preCorrect = _preTestCorrect ?? 0;
-    final preTotal = _preTestTotal ?? 6;
 
     final result = await Navigator.of(context).push<EarthquakeQuizResult>(
       MaterialPageRoute(
@@ -303,21 +324,40 @@ class _EarthquakeSimulationGameScreenState
       _py = _level.startPos.y * tileSize;
       _facing = Facing.down;
       _walking = false;
+      _heldDir = null;
+      _queuedDir = null;
+      _autoPath.clear();
+      _tapGoalTile = null;
+      _poseState
+        ..walkBlend = 0.0
+        ..facingX = 0.0
+        ..facingBack = 0.0
+        ..crouchT = 0.0
+        ..coverT = 0.0
+        ..holdT = 0.0
+        ..quakeReactT = 0.0
+        ..hurtFlashT = 0.0;
       _hp = _level.startHp;
       _turn = 0;
       _quakePhase = QuakePhase.idle;
-      _quakeTurnsLeft = 0;
+      _quakeRemainingMs = 0;
+      _lastDisplayedDeciSec = -1;
+      _quakeHazardClockMs = 0;
       _calmTurnsLeft = 0;
       _quakeHappened = false;
       _gameOver = false;
+      _doorOpenT = 0.25;
+      _evacuationGuide = const [];
       _shelterStage = ShelterStage.none;
       _screenShake = 0.0;
       _flashT = 0;
       _particles.clear();
       _leverActive = false;
-      _quakeClockMs = 0;
+      _ceilingDustAccumMs = 0;
+      _footDustAccumMs = 0;
+      _syncCanvasData(shakeX: 0, shakeY: 0);
       _setDialog(
-          '${_level.title}\nTARIK TUAS ALARM DI BAWAH UNTUK MEMULAI GEMPA. LALU KELUAR LEWAT PINTU HIJAU "KELUAR" MENUJU TITIK KUMPUL.',
+          '${_level.title}\nTARIK TUAS ALARM DI BAWAH UNTUK MEMULAI GEMPA 10 DETIK. GUNAKAN D-PAD ATAU KETUK MEJA/PINTU DI KELAS UNTUK BERGERAK.',
           DialogMode.normal);
     });
   }
@@ -325,6 +365,10 @@ class _EarthquakeSimulationGameScreenState
   void _advanceShelterStage() {
     if (_gameOver) return;
     HapticFeedback.mediumImpact();
+    _heldDir = null;
+    _queuedDir = null;
+    _autoPath.clear();
+    _tapGoalTile = null;
 
     final c = _playerPos.x;
     final r = _playerPos.y;
@@ -345,7 +389,7 @@ class _EarthquakeSimulationGameScreenState
                 '2. COVER! LINDUNGI KEPALA BAWAH MEJA!', DialogMode.safe);
           } else {
             _setDialog(
-                '⚠ BELUM ADA MEJA! CARI MEJA (🪑) TERDEKAT DULU UNTUK COVER!',
+                'BELUM ADA MEJA! KETUK ATAU ARAHKAN KE MEJA TERDEKAT DULU UNTUK COVER!',
                 DialogMode.quake);
           }
           break;
@@ -381,7 +425,8 @@ class _EarthquakeSimulationGameScreenState
 
   bool _inBounds(int c, int r) => c >= 0 && c < cols && r >= 0 && r < rows;
   String _tileAt(int c, int r) => _inBounds(c, r) ? _level.map[r][c] : '#';
-  bool _walkable(int c, int r) => _inBounds(c, r) && _tileAt(c, r) != '#';
+  bool _walkable(int c, int r) =>
+      _inBounds(c, r) && _tileAt(c, r) != '#' && _tileAt(c, r) != 'K';
 
   List<Point<int>> _neighbors(int c, int r) {
     return [
@@ -437,13 +482,29 @@ class _EarthquakeSimulationGameScreenState
     }
   }
 
-  void _tryMoveDir(int dx, int dy) {
-    if (_gameOver || _walking) return;
-    HapticFeedback.lightImpact();
+  void _spawnCeilingDust() {
+    // Pilih petak dalam ruangan secara acak untuk menjatuhkan debu plafon halus.
+    for (int attempt = 0; attempt < 3; attempt++) {
+      final int c = 1 + _random.nextInt(max(1, cols - 2));
+      final int r = 1 + _random.nextInt(max(1, rows - 2));
+      final String t = _tileAt(c, r);
+      if (t == '#' || t == 'G' || t == 'X') continue;
+      _particles.add(Particle(
+        type: 'ceiling_dust',
+        x: (c + 0.15 + _random.nextDouble() * 0.7) * tileSize,
+        y: (r + 0.15 + _random.nextDouble() * 0.7) * tileSize,
+        vx: (_random.nextDouble() - 0.5) * 0.25,
+        vy: (_random.nextDouble() - 0.5) * 0.25,
+        z: 36.0 + _random.nextDouble() * 8.0,
+        vz: -(0.45 + _random.nextDouble() * 0.35),
+        life: 52,
+        r: 1.3 + _random.nextDouble() * 1.4,
+      ));
+      break;
+    }
+  }
 
-    final nc = _playerPos.x + dx;
-    final nr = _playerPos.y + dy;
-
+  void _updateFacingForDelta(int dx, int dy) {
     if (dy > 0) {
       _facing = Facing.down;
     } else if (dy < 0) {
@@ -453,18 +514,201 @@ class _EarthquakeSimulationGameScreenState
     } else if (dx < 0) {
       _facing = Facing.left;
     }
+  }
 
-    if (!_walkable(nc, nr)) return;
+  bool _startStepTo(int nc, int nr) {
+    if (_gameOver || !_walkable(nc, nr)) return false;
+    final int dx = nc - _playerPos.x;
+    final int dy = nr - _playerPos.y;
+    _updateFacingForDelta(dx, dy);
 
+    _playerPos = Point(nc, nr);
+    _walking = true;
+    _turn++;
+    if (_isSheltered) {
+      _shelterStage = ShelterStage.none;
+    }
+    return true;
+  }
+
+  void _tryMoveDir(int dx, int dy) {
+    if (_gameOver) return;
+    _autoPath.clear();
+    _tapGoalTile = null;
+
+    if (_walking) {
+      // Simpan arah berikutnya agar langkah menyambung mulus tanpa jeda patah.
+      _queuedDir = Point(dx, dy);
+      return;
+    }
+
+    HapticFeedback.lightImpact();
+    _updateFacingForDelta(dx, dy);
+    final int nc = _playerPos.x + dx;
+    final int nr = _playerPos.y + dy;
+    if (!_walkable(nc, nr)) {
+      setState(() {});
+      return;
+    }
     setState(() {
-      _playerPos = Point(nc, nr);
-      _walking = true;
-      _turn++;
-      // Jika sebelumnya berlindung lalu bergerak, otomatis berdiri dan reset tahap
-      if (_isSheltered) {
-        _shelterStage = ShelterStage.none;
+      _startStepTo(nc, nr);
+    });
+  }
+
+  void _onDpadPressStart(int dx, int dy) {
+    _heldDir = Point(dx, dy);
+    _tryMoveDir(dx, dy);
+  }
+
+  void _onDpadPressEnd(int dx, int dy) {
+    if (_heldDir?.x == dx && _heldDir?.y == dy) {
+      setState(() => _heldDir = null);
+    }
+  }
+
+  List<Point<int>> _computeBfsPath(Point<int> start, Point<int> goal) {
+    if (start == goal) return const [];
+    final Queue<Point<int>> queue = Queue<Point<int>>()..add(start);
+    final Map<Point<int>, Point<int>?> parent = {start: null};
+
+    while (queue.isNotEmpty) {
+      final Point<int> cur = queue.removeFirst();
+      if (cur == goal) break;
+      for (final Point<int> nb in _neighbors(cur.x, cur.y)) {
+        if (parent.containsKey(nb) || !_walkable(nb.x, nb.y)) continue;
+        parent[nb] = cur;
+        queue.add(nb);
+      }
+    }
+
+    if (!parent.containsKey(goal)) return const [];
+    final List<Point<int>> path = [];
+    Point<int>? step = goal;
+    while (step != null && step != start) {
+      path.add(step);
+      step = parent[step];
+    }
+    return path.reversed.toList();
+  }
+
+  void _handleCanvasTap(Offset localPos, Size renderedSize) {
+    if (_gameOver) return;
+    final Size logical = _GameCanvasPainter.isoCanvasSize(cols, rows);
+    if (renderedSize.width <= 0 || renderedSize.height <= 0) return;
+
+    // Hitung transformasi BoxFit.contain ke koordinat kanvas isometrik.
+    final double scale = min(
+      renderedSize.width / logical.width,
+      renderedSize.height / logical.height,
+    );
+    final double offsetX = (renderedSize.width - logical.width * scale) / 2.0;
+    final double offsetY = (renderedSize.height - logical.height * scale) / 2.0;
+
+    final double sx = (localPos.dx - offsetX) / scale;
+    final double sy = (localPos.dy - offsetY) / scale;
+
+    final Offset gridF = _GameCanvasPainter.screenToIsoGrid(
+      sx: sx,
+      sy: sy,
+      rows: rows,
+    );
+    int targetCol = gridF.dx.floor();
+    int targetRow = gridF.dy.floor();
+
+    if (!_inBounds(targetCol, targetRow)) return;
+
+    // Jika mengetuk tembok/jendela tepat di samping lantai, pilih lantai terdekatnya.
+    if (!_walkable(targetCol, targetRow)) {
+      Point<int>? fallback;
+      double bestDist = double.infinity;
+      for (final Point<int> nb in _neighbors(targetCol, targetRow)) {
+        if (!_walkable(nb.x, nb.y)) continue;
+        final double d = (nb.x - _playerPos.x).abs().toDouble() +
+            (nb.y - _playerPos.y).abs().toDouble();
+        if (d < bestDist) {
+          bestDist = d;
+          fallback = nb;
+        }
+      }
+      if (fallback == null) return;
+      targetCol = fallback.x;
+      targetRow = fallback.y;
+    }
+
+    final Point<int> goal = Point(targetCol, targetRow);
+    // Jika mengetuk petak tempat siswa berdiri dan sedang di meja saat gempa, bantu lanjutkan shelter.
+    if (!_walking && goal == _playerPos) {
+      if (_quakeActive || _isSheltered) {
+        _advanceShelterStage();
+      } else {
+        _inspectTile();
+      }
+      return;
+    }
+
+    final List<Point<int>> path = _computeBfsPath(_playerPos, goal);
+    if (path.isEmpty) return;
+
+    HapticFeedback.selectionClick();
+    _heldDir = null;
+    _queuedDir = null;
+    setState(() {
+      _autoPath
+        ..clear()
+        ..addAll(path);
+      _tapGoalTile = goal;
+      if (!_walking && _autoPath.isNotEmpty) {
+        final Point<int> next = _autoPath.removeAt(0);
+        _startStepTo(next.x, next.y);
       }
     });
+  }
+
+  Point<int>? _findAssemblyPoint() {
+    for (int r = 0; r < rows; r++) {
+      for (int c = 0; c < cols; c++) {
+        if (_tileAt(c, r) == 'X') return Point(c, r);
+      }
+    }
+    return null;
+  }
+
+  void _refreshEvacuationGuide() {
+    if (!_quakeHappened || _quakeActive || _gameOver) {
+      _evacuationGuide = const [];
+      return;
+    }
+    if (_quakePhase != QuakePhase.resolved &&
+        _quakePhase != QuakePhase.calmAfterMain) {
+      _evacuationGuide = const [];
+      return;
+    }
+    final Point<int>? goal = _findAssemblyPoint();
+    if (goal == null || goal == _playerPos) {
+      _evacuationGuide = const [];
+      return;
+    }
+    _evacuationGuide = [_playerPos, ..._computeBfsPath(_playerPos, goal)];
+  }
+
+  void _syncCanvasData({required double shakeX, required double shakeY}) {
+    _canvasData
+      ..map = _level.map
+      ..px = _px
+      ..py = _py
+      ..facing = _facing
+      ..walking = _walking
+      ..animTime = _animTime
+      ..quakeActive = _quakeActive
+      ..particles = _particles
+      ..shelterStage = _shelterStage
+      ..pose = _poseState.snapshot()
+      ..tapGoalTile = _tapGoalTile
+      ..evacuationGuide = _evacuationGuide
+      ..doorOpenT = _doorOpenT
+      ..levelNumber = _level.levelNumber
+      ..shakeX = shakeX
+      ..shakeY = shakeY;
   }
 
   void _afterMoveLanded() {
@@ -472,16 +716,19 @@ class _EarthquakeSimulationGameScreenState
     final r = _playerPos.y;
 
     if (_quakeActive) {
-      _quakeClockMs = 0; // langkah manual ikut menggeser gempa
-      _resolveQuakeStep();
-      if (_gameOver) return;
+      // Evaluasi bahaya langkah langsung (tanpa mereset timer 10 detik!).
+      if (_isNearGlass(c, r) && _tileAt(c, r) != 'M') {
+        _evaluateHazardStep();
+        if (_gameOver) return;
+      }
     } else {
       _levelScore += 2;
+      _refreshEvacuationGuide();
 
       // Masa tenang sebelum gempa susulan (Level 3)
       if (_quakePhase == QuakePhase.calmAfterMain && _level.hasAftershock) {
         _calmTurnsLeft--;
-        // Gempa susulan juga dipastikan datang saat siswa sampai di pintu keluar
+        // Gempa susulan dipastikan datang saat siswa sampai di pintu keluar
         if (_calmTurnsLeft <= 0 || _isExitDoor(c, r)) {
           _triggerAftershock();
           return;
@@ -510,8 +757,7 @@ class _EarthquakeSimulationGameScreenState
     }
   }
 
-  void _resolveQuakeStep() {
-    _quakeTurnsLeft--;
+  void _evaluateHazardStep() {
     _spawnShardsFromGlass();
 
     final c = _playerPos.x;
@@ -525,8 +771,8 @@ class _EarthquakeSimulationGameScreenState
       _levelScore += 10;
       _setDialog(
           isAftershock
-              ? '🛡 HOLD ON! REFLEKS BAGUS SAAT GEMPA SUSULAN!'
-              : '🛡 HOLD ON! KAMU TERLINDUNGI DENGAN SEMPURNA!',
+              ? 'HOLD ON! REFLEKS BAGUS SAAT GEMPA SUSULAN!'
+              : 'HOLD ON! KAMU TERLINDUNGI DENGAN SEMPURNA!',
           DialogMode.safe);
     } else if (_shelterStage == ShelterStage.cover && onMeja) {
       _levelScore += 6;
@@ -534,7 +780,6 @@ class _EarthquakeSimulationGameScreenState
           'BAGUS, SEKARANG HOLD ON! TEKAN A SEKALI LAGI!', DialogMode.safe);
     } else if (danger) {
       if (_isSheltered) {
-        // Jika merunduk (drop) tapi belum di bawah meja, kurangi damage separuh
         _hp = max(0, _hp - (8 * dmgMul).round());
         _screenShake = 5;
         _flashT = 4;
@@ -550,7 +795,7 @@ class _EarthquakeSimulationGameScreenState
         HapticFeedback.heavyImpact();
         _setDialog(
             isAftershock
-                ? '⚠ GEMPA SUSULAN! AWAS KACA! TEKAN A UNTUK DROP SEKARANG!'
+                ? 'GEMPA SUSULAN! AWAS KACA! TEKAN A UNTUK DROP SEKARANG!'
                 : 'AWAS! KACA PECAH DI DEKATMU! TEKAN A UNTUK DROP!',
             DialogMode.quake);
       }
@@ -570,15 +815,6 @@ class _EarthquakeSimulationGameScreenState
     if (_hp <= 0) {
       _hp = 0;
       _finishLevel(false);
-      return;
-    }
-
-    if (_quakeTurnsLeft <= 0) {
-      if (isAftershock) {
-        _endAftershock();
-      } else {
-        _endMainQuake();
-      }
     }
   }
 
@@ -588,12 +824,12 @@ class _EarthquakeSimulationGameScreenState
     setState(() {
       _quakePhase = QuakePhase.mainQuake;
       _quakeHappened = true;
-      _quakeTurnsLeft = _level.mainQuakeTurns;
-      _quakeClockMs = -900; // jeda reaksi sebelum getaran pertama dihitung
+      _quakeRemainingMs = _level.mainQuakeDurationMs;
+      _quakeHazardClockMs = -700; // jeda reaksi singkat sebelum cek bahaya pertama
       _screenShake = 10;
       _leverActive = true;
       _setDialog(
-          'GEMPA ${_level.levelNumber == 1 ? "7.2" : _level.levelNumber == 2 ? "7.8" : "8.1"} SR! TEKAN A UNTUK DROP, COVER, HOLD ON!${_level.timedQuake ? " TAHAN POSISI SAMPAI GETARAN REDA!" : ""}',
+          'GEMPA ${_level.levelNumber == 1 ? "7.2" : _level.levelNumber == 2 ? "7.8" : "8.1"} SR (10 DETIK)! TEKAN A UNTUK DROP, COVER, HOLD ON!',
           DialogMode.quake);
     });
   }
@@ -603,15 +839,20 @@ class _EarthquakeSimulationGameScreenState
       setState(() {
         _quakePhase = QuakePhase.calmAfterMain;
         _calmTurnsLeft = _level.calmTurnsBeforeAftershock;
+        _shelterStage = ShelterStage.none; // otomatis berdiri siap evakuasi
+        _refreshEvacuationGuide();
         _setDialog(
-            'GETARAN UTAMA REDA. WASPADA GEMPA SUSULAN! SEGERA KELUAR LEWAT PINTU HIJAU "KELUAR" MENUJU TITIK KUMPUL.',
-            DialogMode.normal);
+            'GETARAN UTAMA REDA! IKUTI PANAH HIJAU KE PINTU KELUAR, WASPADA GEMPA SUSULAN!',
+            DialogMode.safe);
       });
     } else {
       setState(() {
         _quakePhase = QuakePhase.resolved;
+        _shelterStage = ShelterStage.none; // otomatis berdiri siap evakuasi
+        _refreshEvacuationGuide();
         _setDialog(
-            'GETARAN REDA. MENUJU PINTU LALU TITIK KUMPUL.', DialogMode.normal);
+            'GEMPA BERHENTI! IKUTI PANAH HIJAU LURUS LEWAT PINTU KELUAR KE TITIK KUMPUL.',
+            DialogMode.safe);
       });
     }
   }
@@ -620,11 +861,17 @@ class _EarthquakeSimulationGameScreenState
     HapticFeedback.heavyImpact();
     setState(() {
       _quakePhase = QuakePhase.aftershock;
-      _quakeTurnsLeft = _level.aftershockTurns;
-      _quakeClockMs = -900; // jeda reaksi
+      _quakeRemainingMs = _level.aftershockDurationMs;
+      _lastDisplayedDeciSec = -1;
+      _quakeHazardClockMs = -600;
+      _autoPath.clear();
+      _tapGoalTile = null;
+      _heldDir = null;
+      _queuedDir = null;
+      _evacuationGuide = const [];
       _screenShake = 9;
       _setDialog(
-          '⚠ GEMPA SUSULAN DATANG TIBA-TIBA! CEPAT DROP, COVER, HOLD ON LAGI!',
+          'GEMPA SUSULAN (3 DETIK)! CEPAT DROP, COVER, HOLD ON LAGI!',
           DialogMode.quake);
     });
   }
@@ -632,8 +879,10 @@ class _EarthquakeSimulationGameScreenState
   void _endAftershock() {
     setState(() {
       _quakePhase = QuakePhase.resolved;
+      _shelterStage = ShelterStage.none; // otomatis berdiri siap evakuasi
+      _refreshEvacuationGuide();
       _setDialog(
-          'GEMPA SUSULAN REDA. SEKARANG AMAN, KELUAR LEWAT PINTU "KELUAR" KE TITIK KUMPUL!',
+          'GEMPA SUSULAN REDA! IKUTI PANAH HIJAU LURUS KE TITIK KUMPUL.',
           DialogMode.safe);
     });
   }
@@ -681,7 +930,7 @@ class _EarthquakeSimulationGameScreenState
   //  DIALOG — gaya kartu ramah anak
   // ══════════════════════════════════════════════════════════════════
   Widget _dialogShell({
-    required String emoji,
+    required IconData icon,
     required String title,
     required Color accent,
     required Widget body,
@@ -741,8 +990,7 @@ class _EarthquakeSimulationGameScreenState
                             ],
                           ),
                           alignment: Alignment.center,
-                          child:
-                              Text(emoji, style: const TextStyle(fontSize: 30)),
+                          child: Icon(icon, size: 32, color: Colors.white),
                         ),
                         const SizedBox(height: 12),
                         Text(
@@ -829,7 +1077,7 @@ class _EarthquakeSimulationGameScreenState
       context: context,
       barrierDismissible: false,
       builder: (context) => _dialogShell(
-        emoji: '🎉',
+        icon: Icons.celebration_rounded,
         title: 'Hebat! ${_level.title.split('—').last.trim()} selesai!',
         accent: AppPalette.mintDeep,
         body: Column(
@@ -933,7 +1181,7 @@ class _EarthquakeSimulationGameScreenState
       context: context,
       barrierDismissible: false,
       builder: (context) => _dialogShell(
-        emoji: '🏆',
+        icon: Icons.emoji_events_rounded,
         title: 'Misi Siaga Selesai!',
         accent: AppPalette.sunnyDeep,
         body: Column(
@@ -1050,7 +1298,7 @@ class _EarthquakeSimulationGameScreenState
       context: context,
       barrierDismissible: false,
       builder: (context) => _dialogShell(
-        emoji: '💥',
+        icon: Icons.warning_amber_rounded,
         title: 'Ups, coba lagi!',
         accent: AppPalette.coralDeep,
         body: Column(
@@ -1073,7 +1321,11 @@ class _EarthquakeSimulationGameScreenState
               ),
               child: const Row(
                 children: [
-                  Text('💡', style: TextStyle(fontSize: 18)),
+                  Icon(
+                    Icons.lightbulb_rounded,
+                    size: 18,
+                    color: AppPalette.coralDeep,
+                  ),
                   SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -1112,7 +1364,7 @@ class _EarthquakeSimulationGameScreenState
       context: context,
       barrierDismissible: false,
       builder: (context) => _dialogShell(
-        emoji: '🚨',
+        icon: Icons.emergency_rounded,
         title: 'Drop, Cover & Hold On',
         accent: AppPalette.coralDeep,
         body: Column(
@@ -1163,7 +1415,11 @@ class _EarthquakeSimulationGameScreenState
               ),
               child: const Row(
                 children: [
-                  Text('⚠', style: TextStyle(fontSize: 16)),
+                  Icon(
+                    Icons.warning_amber_rounded,
+                    size: 18,
+                    color: AppPalette.skyDeep,
+                  ),
                   SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -1200,7 +1456,7 @@ class _EarthquakeSimulationGameScreenState
     showDialog(
       context: context,
       builder: (context) => _dialogShell(
-        emoji: '📖',
+        icon: Icons.menu_book_rounded,
         title: 'Panduan Bermain',
         accent: AppPalette.skyDeep,
         body: const Column(
@@ -1208,8 +1464,9 @@ class _EarthquakeSimulationGameScreenState
           children: [
             _HelpItem(
               icon: Icons.directions_walk_rounded,
-              highlight: 'Tombol panah',
-              text: 'menggerakkan siswa satu kotak.',
+              highlight: 'D-Pad atau ketuk kelas',
+              text:
+                  'tahan tombol panah atau ketuk langsung meja/pintu agar siswa berjalan mulus.',
               color: AppPalette.skyDeep,
             ),
             _HelpItem(
@@ -1297,76 +1554,222 @@ class _EarthquakeSimulationGameScreenState
     _setDialog(names[t] ?? '...', DialogMode.normal);
   }
 
-  void _gameLoop(int dtMs) {
+  double get _targetFacingX {
+    switch (_facing) {
+      case Facing.right:
+        return 0.95;
+      case Facing.left:
+        return -0.95;
+      case Facing.down:
+        return -0.45; // proyeksi isometrik +y mengarah ke kiri-bawah layar
+      case Facing.up:
+        return 0.45; // proyeksi isometrik -y mengarah ke kanan-atas layar
+    }
+  }
+
+  bool _tryChainNextStep() {
+    if (_gameOver) return false;
+
+    if (_queuedDir != null) {
+      final Point<int> dir = _queuedDir!;
+      _queuedDir = null;
+      if (_startStepTo(_playerPos.x + dir.x, _playerPos.y + dir.y)) {
+        return true;
+      }
+    }
+
+    if (_heldDir != null) {
+      final Point<int> dir = _heldDir!;
+      if (_startStepTo(_playerPos.x + dir.x, _playerPos.y + dir.y)) {
+        return true;
+      }
+    }
+
+    if (_autoPath.isNotEmpty) {
+      final Point<int> next = _autoPath.removeAt(0);
+      if (_startStepTo(next.x, next.y)) {
+        return true;
+      }
+      _autoPath.clear();
+    }
+
+    _tapGoalTile = null;
+    return false;
+  }
+
+  void _gameLoop(int rawDtMs) {
     if (!mounted) return;
 
-    _animTime++;
+    final int clampedTotalMs = rawDtMs.clamp(0, 360);
+    final int stepMs = clampedTotalMs <= 0 ? 16 : min(clampedTotalMs, 32);
+    int remainingMs = clampedTotalMs <= 0 ? 16 : clampedTotalMs;
+    final bool reduceMotion =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
-    // Tween player pixel position toward target tile
-    final targetX = _playerPos.x * tileSize;
-    final targetY = _playerPos.y * tileSize;
-    const speed = 3.2;
-    bool arrived = true;
+    while (remainingMs > 0) {
+      final int dtMs = min(stepMs, remainingMs);
+      remainingMs -= dtMs;
+      final double dtSec = dtMs / 1000.0;
 
-    if ((_px - targetX).abs() > 0.5) {
-      _px += (_px < targetX ? 1 : -1) * min(speed, (_px - targetX).abs());
-      arrived = false;
-    } else {
-      _px = targetX;
-    }
+      _animTime++;
 
-    if ((_py - targetY).abs() > 0.5) {
-      _py += (_py < targetY ? 1 : -1) * min(speed, (_py - targetY).abs());
-      arrived = false;
-    } else {
-      _py = targetY;
-    }
+      // Gerak karakter berbasis waktu nyata (mulus & konsisten di 60/90/120Hz)
+      double moveBudget = _walkTilesPerSec * tileSize * dtSec;
+      while (moveBudget > 0 && _walking) {
+        final double targetX = _playerPos.x * tileSize;
+        final double targetY = _playerPos.y * tileSize;
+        final double dx = targetX - _px;
+        final double dy = targetY - _py;
+        final double dist = sqrt(dx * dx + dy * dy);
 
-    if (_walking && arrived) {
-      _walking = false;
-      _afterMoveLanded();
-    }
-
-    // Level dengan timedQuake: getaran tetap berjalan walau pemain diam
-    // (sehingga HOLD ON benar-benar bisa dilakukan sampai gempa reda).
-    if (_level.timedQuake && _quakeActive && !_walking && !_gameOver) {
-      _quakeClockMs += dtMs;
-      if (_quakeClockMs >= _quakeStepMs) {
-        _quakeClockMs = 0;
-        _resolveQuakeStep();
-        _checkGoal();
+        if (dist <= moveBudget) {
+          _px = targetX;
+          _py = targetY;
+          moveBudget -= dist;
+          _afterMoveLanded();
+          if (_gameOver) {
+            _walking = false;
+            _autoPath.clear();
+            _tapGoalTile = null;
+            break;
+          }
+          // Sambung langsung ke petak berikutnya tanpa berhenti patah!
+          if (!_tryChainNextStep()) {
+            _walking = false;
+            break;
+          }
+        } else {
+          _px += (dx / dist) * moveBudget;
+          _py += (dy / dist) * moveBudget;
+          moveBudget = 0;
+        }
       }
-    } else {
-      _quakeClockMs = 0;
-    }
 
-    // Update Particles
-    for (var p in _particles) {
-      p.x += p.vx;
-      p.y += p.vy;
-      if (p.type == 'shard') {
-        p.vy += 0.12;
-        p.rot += p.vr;
+      // Debu langkah lembut saat berlari di tengah gempa
+      if (_walking) {
+        _footDustAccumMs += dtMs;
+        final int interval = _quakeActive ? 160 : 280;
+        if (_footDustAccumMs >= interval) {
+          _footDustAccumMs = 0;
+          _particles.add(Particle(
+            type: 'dust',
+            x: _px + tileSize * 0.5 + (_random.nextDouble() - 0.5) * 6,
+            y: _py + tileSize * 0.5 + (_random.nextDouble() - 0.5) * 6,
+            vx: (_random.nextDouble() - 0.5) * 0.45,
+            vy: (_random.nextDouble() - 0.5) * 0.45,
+            z: 1.5,
+            vz: 0.12,
+            life: 16,
+            r: 1.6 + _random.nextDouble() * 1.3,
+          ));
+        }
+      } else {
+        _footDustAccumMs = 0;
       }
-      p.life--;
-    }
-    _particles.removeWhere((p) => p.life <= 0);
 
-    if (_screenShake > 0) {
-      _screenShake *= 0.82;
-      if (_screenShake < 0.1) _screenShake = 0.0;
+      // Debu plafon turun di dalam ruang kelas saat gempa berlangsung
+      if (_quakeActive && !reduceMotion) {
+        _ceilingDustAccumMs += dtMs;
+        if (_ceilingDustAccumMs >= 180) {
+          _ceilingDustAccumMs = 0;
+          _spawnCeilingDust();
+        }
+      }
+
+      // Timer gempa real-time 10 detik (berjalan otomatis di semua level walau siswa diam)
+      if (_quakeActive && !_gameOver) {
+        _quakeRemainingMs = max(0, _quakeRemainingMs - dtMs);
+        _quakeHazardClockMs += dtMs;
+        if (_quakeHazardClockMs >= _quakeHazardIntervalMs) {
+          _quakeHazardClockMs = 0;
+          _evaluateHazardStep();
+          if (_gameOver) break;
+        }
+        if (_quakeRemainingMs <= 0) {
+          if (_quakePhase == QuakePhase.aftershock) {
+            _endAftershock();
+          } else {
+            _endMainQuake();
+          }
+          _checkGoal();
+        }
+      } else {
+        _quakeHazardClockMs = 0;
+      }
+
+      // Animasi pintu evakuasi membuka lebar saat fase evakuasi
+      final double targetDoorOpen =
+          (_quakePhase == QuakePhase.resolved ||
+                  _quakePhase == QuakePhase.calmAfterMain)
+              ? 1.0
+              : 0.25;
+      _doorOpenT = Student2DPoseState.damp(_doorOpenT, targetDoorOpen, 7.5, dtSec);
+
+      // Update solver sendi 2D karakter siswa
+      _poseState.step(
+        dtSec: dtSec,
+        walking: _walking,
+        targetFacingX: _targetFacingX,
+        isFacingUp: _facing == Facing.up,
+        shelterIndex: _shelterStage.index,
+        quakeActive: _quakeActive,
+        hurtActive: _flashT > 0,
+        reduceMotion: reduceMotion,
+      );
+
+      // Update partikel
+      for (final p in _particles) {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.z = max(0.0, p.z + p.vz);
+        if (p.type == 'shard') {
+          p.vy += 0.12;
+          p.rot += p.vr;
+        } else if (p.type == 'ceiling_dust') {
+          p.vx += sin(_animTime * 0.15 + p.y) * 0.02;
+        }
+        p.life--;
+      }
+      _particles.removeWhere((p) => p.life <= 0);
+
+      if (_screenShake > 0) {
+        if (reduceMotion) {
+          _screenShake = 0;
+        } else {
+          _screenShake *= pow(0.82, dtMs / 16.0).toDouble();
+          if (_screenShake < 0.1) _screenShake = 0.0;
+        }
+      }
+
+      if (_flashT > 0) {
+        _flashT--;
+      }
     }
 
-    if (_flashT > 0) {
-      _flashT--;
-    }
+    // Guncangan harmonik halus (lebih nyaman di mata daripada random jitter).
+    final double shakeX = _screenShake > 0.05
+        ? sin(_poseState.timeSec * 52.0) * _screenShake * 0.55
+        : 0.0;
+    final double shakeY = _screenShake > 0.05
+        ? cos(_poseState.timeSec * 47.0) * _screenShake * 0.35
+        : 0.0;
 
-    setState(() {});
+    _syncCanvasData(shakeX: shakeX, shakeY: shakeY);
+    _canvasTick.value++;
+
+    // Hanya update HUD ringan (countdown & flash) saat nilainya benar-benar berubah.
+    final int currentDeciSec = _quakeActive ? (_quakeRemainingMs ~/ 100) : -1;
+    if (currentDeciSec != _lastDisplayedDeciSec || _flashT > 0) {
+      _lastDisplayedDeciSec = currentDeciSec;
+      _hudTick.value++;
+    }
   }
 
   @override
   void dispose() {
     _ticker.dispose();
+    _canvasTick.dispose();
+    _hudTick.dispose();
     super.dispose();
   }
 
@@ -1376,39 +1779,52 @@ class _EarthquakeSimulationGameScreenState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppPalette.skyMist,
-      body: Container(
-        decoration: const BoxDecoration(gradient: AppPalette.skyGradient),
-        child: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(14, 10, 14, 22),
-                child: Column(
-                  children: [
-                    _buildTopBar(),
-                    const SizedBox(height: 12),
-                    _buildGamePanel(),
-                    const SizedBox(height: 12),
-                    _buildControlsCard(),
-                    const SizedBox(height: 12),
-                    _buildAlarmPanel(),
-                    const SizedBox(height: 10),
-                    const Text(
-                      'SiGempa Malut  ·  Simulasi Drop, Cover, Hold On',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xB331355A),
-                      ),
-                    ),
-                  ],
+      backgroundColor: AppPalette.quakeBgBottom,
+      body: Stack(
+        children: [
+          const Positioned.fill(
+            child: RepaintBoundary(
+              child: CustomPaint(
+                painter: SeismicBackdropPainter(
+                  fullScreenBuildings: false,
+                  seismoYFactor: 0.14,
+                  glowOpacity: 0.3,
+                  showGroundFade: false,
                 ),
               ),
             ),
           ),
-        ),
+          SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 460),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 22),
+                  child: Column(
+                    children: [
+                      _buildTopBar(),
+                      const SizedBox(height: 12),
+                      _buildGamePanel(),
+                      const SizedBox(height: 12),
+                      _buildControlsCard(),
+                      const SizedBox(height: 12),
+                      _buildAlarmPanel(),
+                      const SizedBox(height: 10),
+                      const Text(
+                        'SIGEMPA Malut · Simulasi Drop, Cover, Hold On',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppPalette.textMutedDark,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1418,7 +1834,7 @@ class _EarthquakeSimulationGameScreenState
       children: [
         _softIconButton(
           Icons.arrow_back_rounded,
-          AppPalette.navy,
+          Colors.white,
           () => Navigator.pop(context),
         ),
         const SizedBox(width: 10),
@@ -1426,13 +1842,12 @@ class _EarthquakeSimulationGameScreenState
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Simulasi Gempa',
-                style: TextStyle(
-                  fontSize: 20,
-                  height: 1.1,
-                  fontWeight: FontWeight.w900,
-                  color: AppPalette.navy,
+              Text(
+                'SIMULASI GEMPA',
+                style: antonStyle(
+                  size: 22,
+                  color: Colors.white,
+                  height: 1.05,
                 ),
               ),
               const SizedBox(height: 2),
@@ -1442,8 +1857,8 @@ class _EarthquakeSimulationGameScreenState
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: AppPalette.inkSoft,
+                  fontWeight: FontWeight.w700,
+                  color: AppPalette.sunny,
                 ),
               ),
             ],
@@ -1453,21 +1868,20 @@ class _EarthquakeSimulationGameScreenState
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Colors.white, width: 2),
+            color: AppPalette.sunny,
+            borderRadius: BorderRadius.circular(14),
             boxShadow: const [
               BoxShadow(
-                color: Color(0x1F31355A),
-                blurRadius: 12,
-                offset: Offset(0, 5),
+                color: AppPalette.sunnyDark,
+                offset: Offset(0, 3),
+                blurRadius: 0,
               ),
             ],
           ),
           child: Row(
             children: [
-              const Icon(Icons.star_rounded,
-                  size: 18, color: AppPalette.sunnyDeep),
+              const Icon(Icons.bolt_rounded,
+                  size: 18, color: AppPalette.navy),
               const SizedBox(width: 4),
               Text(
                 '${_totalScore + _levelScore}',
@@ -1486,7 +1900,7 @@ class _EarthquakeSimulationGameScreenState
 
   Widget _softIconButton(IconData icon, Color color, VoidCallback onTap) {
     return Material(
-      color: Colors.white,
+      color: Colors.white.withValues(alpha: 0.14),
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         onTap: () {
@@ -1499,13 +1913,7 @@ class _EarthquakeSimulationGameScreenState
           height: 42,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x1A31355A),
-                blurRadius: 10,
-                offset: Offset(0, 4),
-              ),
-            ],
+            border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
           ),
           alignment: Alignment.center,
           child: Icon(icon, size: 20, color: color),
@@ -1580,32 +1988,40 @@ class _EarthquakeSimulationGameScreenState
               ),
             ),
           ),
-          Transform.translate(
-            offset: Offset(
-              (_random.nextDouble() - 0.5) * _screenShake,
-              (_random.nextDouble() - 0.5) * _screenShake,
-            ),
-            child: SizedBox(
-              width: double.infinity,
-              child: FittedBox(
-                fit: BoxFit.contain,
-                child: CustomPaint(
-                  size: _GameCanvasPainter.isoCanvasSize(cols, rows),
-                  painter: _GameCanvasPainter(
-                    map: _level.map,
-                    px: _px,
-                    py: _py,
-                    facing: _facing,
-                    walking: _walking,
-                    animTime: _animTime,
-                    quakeActive: _quakeActive,
-                    particles: _particles,
-                    shelterStage: _shelterStage,
-                    levelNumber: _level.levelNumber,
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final Size logical =
+                  _GameCanvasPainter.isoCanvasSize(cols, rows);
+              final double availW = constraints.maxWidth.isFinite
+                  ? constraints.maxWidth
+                  : logical.width;
+              final double renderedH =
+                  availW * (logical.height / logical.width);
+              final Size renderedSize = Size(availW, renderedH);
+
+              return GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapUp: (details) =>
+                    _handleCanvasTap(details.localPosition, renderedSize),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FittedBox(
+                    fit: BoxFit.contain,
+                    child: RepaintBoundary(
+                      child: CustomPaint(
+                        size: logical,
+                        isComplex: true,
+                        willChange: true,
+                        painter: _GameCanvasPainter(
+                          data: _canvasData,
+                          repaint: _canvasTick,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
+              );
+            },
           ),
           // Chip level & nyawa
           Positioned(
@@ -1671,24 +2087,41 @@ class _EarthquakeSimulationGameScreenState
               ),
             ),
           ),
-          // Banner getaran
+          // Banner getaran / hitung mundur 10 detik / status evakuasi
           if (_quakeActive)
             Positioned(
               top: 8,
               left: 0,
               right: 0,
-              child: Center(child: _buildQuakeBanner()),
-            ),
-          // Kilatan cedera
-          if (_flashT > 0)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: Container(
-                  color: AppPalette.coralDeep
-                      .withValues(alpha: (_flashT / 6 * 0.35).clamp(0.0, 1.0)),
+              child: Center(
+                child: ValueListenableBuilder<int>(
+                  valueListenable: _hudTick,
+                  builder: (_, __, ___) => _buildQuakeBanner(),
                 ),
               ),
+            )
+          else if (_quakeHappened && !_gameOver)
+            Positioned(
+              top: 8,
+              left: 0,
+              right: 0,
+              child: Center(child: _buildEvacuateBanner()),
             ),
+          // Kilatan cedera
+          Positioned.fill(
+            child: IgnorePointer(
+              child: ValueListenableBuilder<int>(
+                valueListenable: _hudTick,
+                builder: (_, __, ___) => _flashT > 0
+                    ? Container(
+                        color: AppPalette.coralDeep.withValues(
+                          alpha: (_flashT / 6 * 0.35).clamp(0.0, 1.0),
+                        ),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -1696,6 +2129,11 @@ class _EarthquakeSimulationGameScreenState
 
   Widget _buildQuakeBanner() {
     final pulse = (sin(_animTime / 5.0) * 0.5 + 0.5).clamp(0.0, 1.0);
+    final String secs =
+        (_quakeRemainingMs / 1000.0).clamp(0.0, 10.0).toStringAsFixed(1);
+    final String label = _quakePhase == QuakePhase.aftershock
+        ? 'SUSULAN! ${secs}s'
+        : 'GEMPA! ${secs}s';
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
@@ -1722,13 +2160,47 @@ class _EarthquakeSimulationGameScreenState
             color: Colors.white.withValues(alpha: 0.85 + pulse * 0.15),
           ),
           const SizedBox(width: 5),
-          const Text(
-            'GEMPA!',
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 9.5,
+              fontWeight: FontWeight.w900,
+              color: Colors.white,
+              letterSpacing: 0.8,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEvacuateBanner() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: AppPalette.mintDeep,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.white, width: 1.5),
+        boxShadow: [
+          BoxShadow(
+            color: AppPalette.mintDeep.withValues(alpha: 0.35),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: const Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.directions_run_rounded, size: 13, color: Colors.white),
+          SizedBox(width: 5),
+          Text(
+            'EVAKUASI! IKUTI PANAH →',
             style: TextStyle(
               fontSize: 9.5,
               fontWeight: FontWeight.w900,
               color: Colors.white,
-              letterSpacing: 1.0,
+              letterSpacing: 0.6,
             ),
           ),
         ],
@@ -1777,14 +2249,18 @@ class _EarthquakeSimulationGameScreenState
             ],
           ),
           padding: const EdgeInsets.all(4),
-          child: CustomPaint(
-            painter: TurtlePainter(
-              expression: _dialogMode == DialogMode.quake
-                  ? TurtleExpression.alert
-                  : (_dialogMode == DialogMode.safe
-                      ? TurtleExpression.proud
-                      : TurtleExpression.happy),
-            ),
+          child: Icon(
+            _dialogMode == DialogMode.quake
+                ? Icons.warning_amber_rounded
+                : (_dialogMode == DialogMode.safe
+                    ? Icons.verified_user_rounded
+                    : Icons.sensors_rounded),
+            size: 24,
+            color: _dialogMode == DialogMode.quake
+                ? AppPalette.crimson
+                : (_dialogMode == DialogMode.safe
+                    ? AppPalette.mintDeep
+                    : AppPalette.navy),
           ),
         ),
         const SizedBox(width: 8),
@@ -1988,39 +2464,44 @@ class _EarthquakeSimulationGameScreenState
   }
 
   Widget _buildDpad() {
-    const double size = 118;
-    const double arm = 38;
+    const double size = 124;
+    const double arm = 41;
     const double gap = 0.5;
 
-    Widget key(IconData icon, BorderRadius radius, VoidCallback onTap) {
-      return Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () {
-            HapticFeedback.lightImpact();
-            onTap();
-          },
-          borderRadius: radius,
-          child: Container(
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFFFFFFFF), Color(0xFFF1ECDD)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: radius,
-              border: Border.all(color: const Color(0xFFE4DCC9), width: 1.2),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x2931355A),
-                  blurRadius: 4,
-                  offset: Offset(0, 3),
-                ),
-              ],
+    Widget key(IconData icon, BorderRadius radius, int dx, int dy) {
+      final bool isHeld = _heldDir?.x == dx && _heldDir?.y == dy;
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => _onDpadPressStart(dx, dy),
+        onTapUp: (_) => _onDpadPressEnd(dx, dy),
+        onTapCancel: () => _onDpadPressEnd(dx, dy),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 80),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: isHeld
+                  ? const [Color(0xFFE8DFCD), Color(0xFFDDD1BA)]
+                  : const [Color(0xFFFFFFFF), Color(0xFFF1ECDD)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
             ),
-            alignment: Alignment.center,
-            child: Icon(icon, size: 17, color: AppPalette.navy),
+            borderRadius: radius,
+            border: Border.all(
+              color: isHeld ? AppPalette.sunnyDeep : const Color(0xFFE4DCC9),
+              width: 1.3,
+            ),
+            boxShadow: isHeld
+                ? const []
+                : const [
+                    BoxShadow(
+                      color: Color(0x2931355A),
+                      blurRadius: 4,
+                      offset: Offset(0, 3),
+                    ),
+                  ],
           ),
+          alignment: Alignment.center,
+          child: Icon(icon, size: 19, color: AppPalette.navy),
         ),
       );
     }
@@ -2050,7 +2531,8 @@ class _EarthquakeSimulationGameScreenState
             child: key(
               Icons.keyboard_arrow_up_rounded,
               const BorderRadius.vertical(top: Radius.circular(14)),
-              () => _tryMoveDir(0, -1),
+              0,
+              -1,
             ),
           ),
           Positioned(
@@ -2061,7 +2543,8 @@ class _EarthquakeSimulationGameScreenState
             child: key(
               Icons.keyboard_arrow_down_rounded,
               const BorderRadius.vertical(bottom: Radius.circular(14)),
-              () => _tryMoveDir(0, 1),
+              0,
+              1,
             ),
           ),
           Positioned(
@@ -2072,7 +2555,8 @@ class _EarthquakeSimulationGameScreenState
             child: key(
               Icons.keyboard_arrow_left_rounded,
               const BorderRadius.horizontal(left: Radius.circular(14)),
-              () => _tryMoveDir(-1, 0),
+              -1,
+              0,
             ),
           ),
           Positioned(
@@ -2083,7 +2567,8 @@ class _EarthquakeSimulationGameScreenState
             child: key(
               Icons.keyboard_arrow_right_rounded,
               const BorderRadius.horizontal(right: Radius.circular(14)),
-              () => _tryMoveDir(1, 0),
+              1,
+              0,
             ),
           ),
         ],
@@ -2569,30 +3054,61 @@ class _HelpItem extends StatelessWidget {
 // ══════════════════════════════════════════════════════════════════
 //  RENDERER ISOMETRIK — "DIORAMA KELAS" YANG CERIA UNTUK ANAK SD
 // ══════════════════════════════════════════════════════════════════
+class _SimCanvasData {
+  List<List<String>> map = const [[]];
+  double px = 0;
+  double py = 0;
+  Facing facing = Facing.down;
+  bool walking = false;
+  int animTime = 0;
+  bool quakeActive = false;
+  List<Particle> particles = const [];
+  ShelterStage shelterStage = ShelterStage.none;
+  Student2DPoseSnapshot pose = const Student2DPoseSnapshot(
+    timeSec: 0,
+    walkPhase: 0,
+    walkBlend: 0,
+    facingX: 0,
+    facingBack: 0,
+    crouchT: 0,
+    coverT: 0,
+    holdT: 0,
+    quakeReactT: 0,
+    hurtFlashT: 0,
+  );
+  Point<int>? tapGoalTile;
+  List<Point<int>> evacuationGuide = const [];
+  double doorOpenT = 0.25;
+  int levelNumber = 1;
+  double shakeX = 0;
+  double shakeY = 0;
+}
+
 class _GameCanvasPainter extends CustomPainter {
-  final List<List<String>> map;
-  final double px;
-  final double py;
-  final Facing facing;
-  final bool walking;
-  final int animTime;
-  final bool quakeActive;
-  final List<Particle> particles;
-  final ShelterStage shelterStage;
-  final int levelNumber;
+  final _SimCanvasData data;
+
+  static final Map<String, TextPainter> _pillTextCache = {};
+  static final Map<String, TextPainter> _badgeTextCache = {};
 
   _GameCanvasPainter({
-    required this.map,
-    required this.px,
-    required this.py,
-    required this.facing,
-    required this.walking,
-    required this.animTime,
-    required this.quakeActive,
-    required this.particles,
-    required this.shelterStage,
-    this.levelNumber = 1,
-  });
+    required this.data,
+    required Listenable repaint,
+  }) : super(repaint: repaint);
+
+  List<List<String>> get map => data.map;
+  double get px => data.px;
+  double get py => data.py;
+  Facing get facing => data.facing;
+  bool get walking => data.walking;
+  int get animTime => data.animTime;
+  bool get quakeActive => data.quakeActive;
+  List<Particle> get particles => data.particles;
+  ShelterStage get shelterStage => data.shelterStage;
+  Student2DPoseSnapshot get pose => data.pose;
+  Point<int>? get tapGoalTile => data.tapGoalTile;
+  List<Point<int>> get evacuationGuide => data.evacuationGuide;
+  double get doorOpenT => data.doorOpenT;
+  int get levelNumber => data.levelNumber;
 
   // ── Dimensi tile isometrik ──────────────────────────────────────
   static const double tw = 48.0;
@@ -2604,6 +3120,19 @@ class _GameCanvasPainter extends CustomPainter {
     final w = (cols + rows) * tw / 2;
     final h = wallH + 30 + (cols + rows - 2) * th / 2 + th + 42;
     return Size(w, h);
+  }
+
+  /// Konversi balik koordinat layar kanvas ke koordinat grid pecahan (gx, gy).
+  static Offset screenToIsoGrid({
+    required double sx,
+    required double sy,
+    required int rows,
+  }) {
+    final double originX = rows * tw / 2;
+    const double originY = wallH + 30;
+    final double a = (sx - originX) / (tw / 2);
+    final double b = (sy - originY) / (th / 2);
+    return Offset((b + a) / 2.0, (b - a) / 2.0);
   }
 
   double get _originX => map.length * tw / 2;
@@ -2698,11 +3227,14 @@ class _GameCanvasPainter extends CustomPainter {
 
   void _floorShadow(Canvas canvas, int c, int r, double width, double height) {
     final o = _p(c + 0.5, r + 0.55, 0);
+    // Bayangan berlapis tanpa MaskFilter.blur agar render meja tetap ringan di 60/120fps.
     canvas.drawOval(
-      Rect.fromCenter(center: o, width: width, height: height),
-      Paint()
-        ..color = const Color(0x33231A12)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5),
+      Rect.fromCenter(center: o, width: width * 1.12, height: height * 1.18),
+      Paint()..color = const Color(0x14231A12),
+    );
+    canvas.drawOval(
+      Rect.fromCenter(center: o, width: width * 0.88, height: height * 0.88),
+      Paint()..color = const Color(0x22231A12),
     );
   }
 
@@ -2733,53 +3265,167 @@ class _GameCanvasPainter extends CustomPainter {
   // ══════════════════════════════════════════════════════════════
   @override
   void paint(Canvas canvas, Size size) {
+    if (map.isEmpty || map[0].isEmpty) return;
+
+    canvas.save();
+    if (data.shakeX != 0 || data.shakeY != 0) {
+      canvas.translate(data.shakeX, data.shakeY);
+    }
+
     _drawBackdrop(canvas, size);
 
     // Bayangan besar di bawah diorama agar "mengambang" dengan rapi.
     final cols = map[0].length;
     final rows = map.length;
 
-    // Pemain yang sedang berlindung digambar SEBELUM meja pada petak yang
-    // sama, lalu meja digambar ulang di atasnya supaya terlihat di bawah meja.
+    // Saat pemain berada di petak meja dan merunduk, gunakan mode cutaway
+    // (semi-transparan + kolong terbuka) agar pose karakter 2D terlihat utuh.
     final playerCol = (px / 27.0).round();
     final playerRow = (py / 27.0).round();
-    final underDesk = shelterStage != ShelterStage.none &&
-        playerCol >= 0 &&
+    final bool onDeskTile = playerCol >= 0 &&
         playerCol < cols &&
         playerRow >= 0 &&
         playerRow < rows &&
         map[playerRow][playerCol] == 'M';
+    final double cutawayT = onDeskTile
+        ? max(pose.crouchT, shelterStage != ShelterStage.none ? 0.3 : 0.0)
+            .clamp(0.0, 1.0)
+        : 0.0;
+    final bool underDesk = cutawayT > 0.04;
 
+    // Bayangan lembut pulau diorama dengan oval berlapis (tanpa MaskFilter.blur sigma 20!).
     final center = _p(cols / 2, rows / 2, 0);
+    final double isoW = (cols + rows) * tw * 0.56;
+    final double isoH = (cols + rows) * th * 0.85;
+    final Offset shadowOrigin = Offset(center.dx, center.dy + 34);
     canvas.drawOval(
       Rect.fromCenter(
-        center: Offset(center.dx, center.dy + 34),
-        width: (cols + rows) * tw * 0.56,
-        height: (cols + rows) * th * 0.85,
+        center: shadowOrigin,
+        width: isoW * 1.08,
+        height: isoH * 1.12,
       ),
-      Paint()
-        ..color = const Color(0x1F31355A)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 20),
+      Paint()..color = const Color(0x0B31355A),
+    );
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: shadowOrigin,
+        width: isoW * 0.96,
+        height: isoH * 0.96,
+      ),
+      Paint()..color = const Color(0x1231355A),
+    );
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: shadowOrigin,
+        width: isoW * 0.82,
+        height: isoH * 0.82,
+      ),
+      Paint()..color = const Color(0x1831355A),
     );
 
     for (int r = 0; r < rows; r++) {
       for (int c = 0; c < cols; c++) {
         if (underDesk && c == playerCol && r == playerRow) {
           _drawFloor(canvas, c, r);
-          _drawChair(canvas, c, r);
+          _drawDeskBackLayer(canvas, c, r);
           continue;
         }
         _drawIsoTile(canvas, c, r);
       }
     }
 
+    if (evacuationGuide.length >= 2) {
+      _drawEvacuationGuide(canvas);
+    }
+
+    if (tapGoalTile != null) {
+      _drawTapGoalMarker(canvas, tapGoalTile!.x, tapGoalTile!.y);
+    }
+
     _drawSigns(canvas);
     _drawAmbient(canvas);
     _drawParticles(canvas);
-    _drawPlayer(canvas);
+    _drawPlayer(canvas, underDesk: underDesk);
     if (underDesk) {
-      _drawDesk(canvas, playerCol, playerRow, shadow: false, chair: false);
+      _drawDeskCutawayOverlay(canvas, playerCol, playerRow, cutawayT);
     }
+    _drawDoorLintelsOverlay(canvas, playerCol, playerRow);
+    canvas.restore();
+  }
+
+  void _drawEvacuationGuide(Canvas canvas) {
+    final double pulse = (sin(pose.timeSec * 6.5) * 0.5 + 0.5).clamp(0.0, 1.0);
+    final double flow = (pose.timeSec * 1.8) % 1.0;
+
+    // Jejak garis bercahaya lembut menghubungkan pusat petak sampai Titik Kumpul.
+    final Path trail = Path();
+    for (int i = 0; i < evacuationGuide.length; i++) {
+      final Point<int> pt = evacuationGuide[i];
+      final Offset p = _p(pt.x + 0.5, pt.y + 0.5, 0.8);
+      if (i == 0) {
+        trail.moveTo(p.dx, p.dy);
+      } else {
+        trail.lineTo(p.dx, p.dy);
+      }
+    }
+    canvas.drawPath(
+      trail,
+      Paint()
+        ..color = AppPalette.mint.withValues(alpha: 0.30 + pulse * 0.16)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 6.5
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+
+    // Panah arah mengalir di setiap segmen jalur evakuasi.
+    for (int i = 0; i < evacuationGuide.length - 1; i++) {
+      final Point<int> a = evacuationGuide[i];
+      final Point<int> b = evacuationGuide[i + 1];
+      final Offset pA = _p(a.x + 0.5, a.y + 0.5, 1.2);
+      final Offset pB = _p(b.x + 0.5, b.y + 0.5, 1.2);
+      final double t = ((i + flow) % 1.0).clamp(0.15, 0.85);
+      final Offset mid = Offset.lerp(pA, pB, t)!;
+      final Offset dir = pB - pA;
+      final double len = dir.distance;
+      if (len < 1.0) continue;
+      final Offset ux = dir / len;
+      final Offset uy = Offset(-ux.dy, ux.dx);
+
+      final Path chevron = Path()
+        ..moveTo(mid.dx - ux.dx * 3.2 + uy.dx * 3.8, mid.dy - ux.dy * 3.2 + uy.dy * 3.8)
+        ..lineTo(mid.dx + ux.dx * 3.6, mid.dy + ux.dy * 3.6)
+        ..lineTo(mid.dx - ux.dx * 3.2 - uy.dx * 3.8, mid.dy - ux.dy * 3.2 - uy.dy * 3.8);
+      canvas.drawPath(
+        chevron,
+        Paint()
+          ..color = AppPalette.mintDeep.withValues(alpha: 0.78 + pulse * 0.22)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.1
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round,
+      );
+    }
+  }
+
+  void _drawTapGoalMarker(Canvas canvas, int c, int r) {
+    final Offset center = _p(c + 0.5, r + 0.5, 0.4);
+    final double pulse = (sin(pose.timeSec * 8.0) * 0.5 + 0.5).clamp(0.0, 1.0);
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: center,
+        width: 20 + pulse * 5,
+        height: 10 + pulse * 2.5,
+      ),
+      Paint()
+        ..color = AppPalette.skyDeep.withValues(alpha: 0.65 - pulse * 0.25)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6,
+    );
+    canvas.drawOval(
+      Rect.fromCenter(center: center, width: 8, height: 4),
+      Paint()..color = AppPalette.skyDeep.withValues(alpha: 0.45),
+    );
   }
 
   void _drawBackdrop(Canvas canvas, Size size) {
@@ -2843,10 +3489,20 @@ class _GameCanvasPainter extends CustomPainter {
   }
 
   /// Dinding di sisi dekat kamera dipotong rendah supaya ruangan kelas
-  /// terlihat utuh (gaya diorama "cutaway"), bukan tertutup tembok.
+  /// terlihat utuh (gaya diorama "cutaway"), kecuali dinding atas di sisi kanan
+  /// yang membingkai pintu keluar agar tetap rapi.
   bool _isNearWall(int c, int r) {
-    return (r + 1 >= map.length || _isOutdoorTile(c, r + 1)) ||
-        (c + 1 >= map[0].length || _isOutdoorTile(c + 1, r));
+    if (r + 1 >= map.length || _isOutdoorTile(c, r + 1)) return true;
+    if (c + 1 >= map[0].length) return true;
+    if (_isOutdoorTile(c + 1, r)) {
+      // Pertahankan dinding tinggi di atas pintu keluar (r lebih kecil dari pintu),
+      // dan potong rendah semua dinding di bawah pintu agar jalur keluar terlihat jelas.
+      for (int rr = 0; rr < r; rr++) {
+        if (map[rr][c] == 'D') return true;
+      }
+      return false;
+    }
+    return false;
   }
 
   void _drawIsoTile(Canvas canvas, int c, int r) {
@@ -3058,14 +3714,25 @@ class _GameCanvasPainter extends CustomPainter {
   }
 
   void _drawWhiteboard(Canvas canvas, int c, int r) {
+    final double tiltZ =
+        quakeActive ? sin(pose.timeSec * 18.0 + c * 1.4) * 1.1 : 0.0;
+    Path tiltedQuad(double u0, double u1, double z0, double z1) {
+      return _quad(
+        _faceL(c, r, u0, z1 - tiltZ),
+        _faceL(c, r, u1, z1 + tiltZ),
+        _faceL(c, r, u1, z0 + tiltZ),
+        _faceL(c, r, u0, z0 - tiltZ),
+      );
+    }
+
     _fill(
       canvas,
-      _quadL(c, r, 0.10, 0.90, 15, wallH - 8),
+      tiltedQuad(0.10, 0.90, 15, wallH - 8),
       const Color(0xFFD5DFE4),
     );
     _fill(
       canvas,
-      _quadL(c, r, 0.13, 0.87, 16.5, wallH - 9.5),
+      tiltedQuad(0.13, 0.87, 16.5, wallH - 9.5),
       const Color(0xFFFFFFFF),
     );
     // Tulisan spidol.
@@ -3077,8 +3744,8 @@ class _GameCanvasPainter extends CustomPainter {
     for (int i = 0; i < 3; i++) {
       final z = 27.0 - i * 4.2;
       canvas.drawLine(
-        _faceL(c, r, 0.18 + i * 0.05, z),
-        _faceL(c, r, 0.45 + i * 0.12, z),
+        _faceL(c, r, 0.18 + i * 0.05, z - tiltZ * 0.5),
+        _faceL(c, r, 0.45 + i * 0.12, z + tiltZ * 0.5),
         Paint()
           ..color = colors[i].withValues(alpha: 0.75)
           ..strokeWidth = 1.2
@@ -3088,7 +3755,7 @@ class _GameCanvasPainter extends CustomPainter {
     // Baki spidol.
     _fill(
       canvas,
-      _quadL(c, r, 0.12, 0.88, 13.6, 15),
+      tiltedQuad(0.12, 0.88, 13.6, 15),
       const Color(0xFFC7D1D6),
     );
   }
@@ -3101,30 +3768,39 @@ class _GameCanvasPainter extends CustomPainter {
       AppPalette.grape,
     ];
     final accent = palette[_hash(c, r) % palette.length];
+    final double swayU =
+        quakeActive ? sin(pose.timeSec * 14.0 + c * 2.1) * 0.055 : 0.0;
+    Path posterQuad(double u0, double u1, double z0, double z1) {
+      return _quad(
+        _faceL(c, r, u0, z1),
+        _faceL(c, r, u1, z1),
+        _faceL(c, r, u1 + swayU, z0),
+        _faceL(c, r, u0 + swayU, z0),
+      );
+    }
+
     _fill(
       canvas,
-      _quadL(c, r, 0.30, 0.70, 17, wallH - 9),
+      posterQuad(0.30, 0.70, 17, wallH - 9),
       const Color(0xFFFFFFFF),
     );
     _stroke(
       canvas,
-      _quadL(c, r, 0.30, 0.70, 17, wallH - 9),
+      posterQuad(0.30, 0.70, 17, wallH - 9),
       accent,
       1.6,
     );
     _fill(
       canvas,
-      _quadL(c, r, 0.34, 0.66, 20, 27),
+      posterQuad(0.34, 0.66, 20, 27),
       accent.withValues(alpha: 0.22),
     );
-    // Bintang kecil di tengah poster.
-    final center = _faceL(c, r, 0.5, 24.5);
+    final center = _faceL(c, r, 0.5 + swayU * 0.5, 24.5);
     _star(canvas, center, 3.6, accent);
-    // Dua garis teks.
     for (int i = 0; i < 2; i++) {
       canvas.drawLine(
-        _faceL(c, r, 0.36, 20.5 - i * 2.4),
-        _faceL(c, r, 0.64, 20.5 - i * 2.4),
+        _faceL(c, r, 0.36 + swayU * 0.8, 20.5 - i * 2.4),
+        _faceL(c, r, 0.64 + swayU * 0.8, 20.5 - i * 2.4),
         Paint()
           ..color = const Color(0x5531355A)
           ..strokeWidth = 1.0,
@@ -3133,7 +3809,11 @@ class _GameCanvasPainter extends CustomPainter {
   }
 
   void _drawClock(Canvas canvas, int c, int r) {
-    final center = _faceL(c, r, 0.5, wallH - 14);
+    final double jx =
+        quakeActive ? sin(pose.timeSec * 24.0 + c) * 0.9 : 0.0;
+    final double jy =
+        quakeActive ? cos(pose.timeSec * 20.0 + r) * 0.7 : 0.0;
+    final center = _faceL(c, r, 0.5, wallH - 14) + Offset(jx, jy);
     canvas.drawCircle(
       center,
       6.4,
@@ -3148,9 +3828,11 @@ class _GameCanvasPainter extends CustomPainter {
         ..strokeWidth = 1.4,
     );
     canvas.drawCircle(center, 1.1, Paint()..color = AppPalette.navy);
+    final double handShake =
+        quakeActive ? sin(pose.timeSec * 28.0) * 0.45 : 0.0;
     canvas.drawLine(
       center,
-      center + const Offset(0, -4),
+      center + Offset(handShake * 2.0, -4),
       Paint()
         ..color = AppPalette.navy
         ..strokeWidth = 1.2
@@ -3158,7 +3840,7 @@ class _GameCanvasPainter extends CustomPainter {
     );
     canvas.drawLine(
       center,
-      center + const Offset(3, 1.5),
+      center + Offset(3, 1.5 + handShake * 2.0),
       Paint()
         ..color = AppPalette.coralDeep
         ..strokeWidth = 1.2
@@ -3167,27 +3849,28 @@ class _GameCanvasPainter extends CustomPainter {
   }
 
   void _drawShelf(Canvas canvas, int c, int r) {
+    final double wobU =
+        quakeActive ? sin(pose.timeSec * 19.0 + c) * 0.02 : 0.0;
     _fill(
       canvas,
-      _quadL(c, r, 0.18, 0.82, 13, wallH - 12),
+      _quadL(c, r, 0.18 + wobU, 0.82 + wobU, 13, wallH - 12),
       const Color(0xFFC69C64),
     );
     _fill(
       canvas,
-      _quadL(c, r, 0.21, 0.79, 13.5, wallH - 12.5),
+      _quadL(c, r, 0.21 + wobU, 0.79 + wobU, 13.5, wallH - 12.5),
       const Color(0xFFE7C68F),
     );
     for (int i = 0; i < 2; i++) {
       final z = 19.5 + i * 7.0;
       canvas.drawLine(
-        _faceL(c, r, 0.21, z),
-        _faceL(c, r, 0.79, z),
+        _faceL(c, r, 0.21 + wobU, z),
+        _faceL(c, r, 0.79 + wobU, z),
         Paint()
           ..color = const Color(0xFF8F6735)
           ..strokeWidth = 1.4,
       );
     }
-    // Buku-buku warna.
     final bookColors = [
       AppPalette.coralDeep,
       AppPalette.skyDeep,
@@ -3195,10 +3878,19 @@ class _GameCanvasPainter extends CustomPainter {
       AppPalette.sunnyDeep,
     ];
     for (int i = 0; i < 4; i++) {
-      final u0 = 0.26 + i * 0.12;
+      final double tilt = quakeActive
+          ? sin(pose.timeSec * 16.0 + i * 1.7) * 0.035
+          : 0.0;
+      final u0 = 0.26 + i * 0.12 + wobU;
+      final zBase = 20.0 + (i % 2) * 6.5;
       _fill(
         canvas,
-        _quadL(c, r, u0, u0 + 0.07, 20 + (i % 2) * 6.5, 26 + (i % 2) * 6.5),
+        _quad(
+          _faceL(c, r, u0 + tilt, zBase + 6.0),
+          _faceL(c, r, u0 + 0.07 + tilt, zBase + 6.0),
+          _faceL(c, r, u0 + 0.07, zBase),
+          _faceL(c, r, u0, zBase),
+        ),
         bookColors[i].withValues(alpha: 0.9),
       );
     }
@@ -3326,15 +4018,27 @@ class _GameCanvasPainter extends CustomPainter {
       0.6,
     );
 
-    // Gorden ceria.
+    // Gorden ceria (ikut berkibar saat gempa).
+    final double curtainSway =
+        quakeActive ? sin(pose.timeSec * 15.0 + c) * 0.045 : 0.0;
     _fill(
       canvas,
-      _quadL(c, r, u0 - 0.06, u0 + 0.03, z0 - 4, z1 + 3),
+      _quad(
+        _faceL(c, r, u0 - 0.06, z1 + 3),
+        _faceL(c, r, u0 + 0.03, z1 + 3),
+        _faceL(c, r, u0 + 0.03 + curtainSway, z0 - 4),
+        _faceL(c, r, u0 - 0.06 + curtainSway, z0 - 4),
+      ),
       AppPalette.coral.withValues(alpha: 0.85),
     );
     _fill(
       canvas,
-      _quadL(c, r, u1 - 0.03, u1 + 0.06, z0 - 4, z1 + 3),
+      _quad(
+        _faceL(c, r, u1 - 0.03, z1 + 3),
+        _faceL(c, r, u1 + 0.06, z1 + 3),
+        _faceL(c, r, u1 + 0.06 + curtainSway, z0 - 4),
+        _faceL(c, r, u1 - 0.03 + curtainSway, z0 - 4),
+      ),
       AppPalette.coral.withValues(alpha: 0.85),
     );
     _fill(
@@ -3398,83 +4102,212 @@ class _GameCanvasPainter extends CustomPainter {
     );
   }
 
-  // ── PINTU ──────────────────────────────────────────────────────
+  bool _isHorizontalDoor(int c, int r) {
+    final bool leftOpen = c > 0 && map[r][c - 1] != '#' && map[r][c - 1] != 'K';
+    final bool rightOpen =
+        c + 1 < map[0].length && map[r][c + 1] != '#' && map[r][c + 1] != 'K';
+    final bool upWall = r == 0 || map[r - 1][c] == '#';
+    final bool downWall = r + 1 >= map.length || map[r + 1][c] == '#';
+    return (leftOpen && rightOpen) || (upWall && downWall);
+  }
+
+  // ── PINTU TERBUKA & HALUS ──────────────────────────────────────
   void _drawDoor(Canvas canvas, int c, int r) {
-    final isExit = _isExitDoor(c, r);
-    _box(
-      canvas,
-      c.toDouble(),
-      r.toDouble(),
-      c + 1,
-      r + 1,
-      0,
-      wallH,
-      top: const Color(0xFFF0E6D2),
-      left: const Color(0xFFF6F0E2),
-      right: const Color(0xFFE4DAC6),
-      stroke: const Color(0x1A6B5A3A),
-    );
-    _fill(canvas, _quadL(c, r, 0, 1, 0, 3.5), const Color(0xFFCBA36A));
-    _fill(canvas, _quadR(c, r, 0, 1, 0, 3.5), const Color(0xFFB78C55));
+    final bool isExit = _isExitDoor(c, r);
+    final bool horizontal = _isHorizontalDoor(c, r);
 
-    final doorColor = isExit ? AppPalette.mintDeep : const Color(0xFFC98A4B);
-    final doorDark = isExit ? const Color(0xFF2E9E6F) : const Color(0xFF9C632D);
-
-    // Kusen pintu.
-    _fill(
-      canvas,
-      _quadL(c, r, 0.24, 0.80, 0, wallH - 4),
-      const Color(0xFFFFFBF1),
-    );
-    // Daun pintu.
-    _fill(canvas, _quadL(c, r, 0.28, 0.76, 1.5, wallH - 6), doorColor);
-    // Panel pintu.
-    _fill(canvas, _quadL(c, r, 0.32, 0.72, 12, wallH - 13), doorDark);
-    _fill(canvas, _quadL(c, r, 0.34, 0.70, 13, wallH - 14), doorColor);
-    _fill(canvas, _quadL(c, r, 0.32, 0.72, 4, 10), doorDark);
-    _fill(canvas, _quadL(c, r, 0.34, 0.70, 4.8, 9.2), doorColor);
-
-    // Gagang pintu.
-    final knob = _faceL(c, r, 0.70, 11.5);
-    canvas.drawCircle(knob, 1.7, Paint()..color = const Color(0xFFFFD97A));
-    canvas.drawCircle(
-      knob,
-      1.7,
-      Paint()
-        ..color = const Color(0xFF9C7A2A)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.5,
-    );
-
+    // 1. Lantai ambang pintu yang bersih & bisa dilalui mulus.
+    _drawFloor(canvas, c, r);
     if (isExit) {
-      // Panah keluar di daun pintu.
-      final arrowColor = Paint()
-        ..color = Colors.white.withValues(alpha: 0.85)
-        ..strokeWidth = 1.6
-        ..strokeCap = StrokeCap.round
-        ..style = PaintingStyle.stroke;
-      for (int i = 0; i < 2; i++) {
-        final x = 0.40 + i * 0.12;
-        final a = _faceL(c, r, x, 17);
-        final b = _faceL(c, r, x + 0.10, 20);
-        final d = _faceL(c, r, x, 23);
-        canvas.drawPath(
-          Path()
-            ..moveTo(a.dx, a.dy)
-            ..lineTo(b.dx, b.dy)
-            ..lineTo(d.dx, d.dy),
-          arrowColor,
-        );
-      }
-      // Cahaya hijau di lantai depan pintu.
-      final glowCenter = _p(c + 0.5, r + 1.05, 0);
-      canvas.drawOval(
-        Rect.fromCenter(center: glowCenter, width: 30, height: 13),
-        Paint()
-          ..color = AppPalette.mint.withValues(alpha: 0.35)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+      // Karpet/penanda ambang pintu evakuasi hijau lembut.
+      _fill(
+        canvas,
+        _tilePath(c + 0.14, r + 0.14, c + 0.86, r + 0.86, 0.35),
+        AppPalette.mint.withValues(alpha: 0.32),
+      );
+      _stroke(
+        canvas,
+        _tilePath(c + 0.14, r + 0.14, c + 0.86, r + 0.86, 0.35),
+        AppPalette.mintDeep.withValues(alpha: 0.75),
+        1.1,
       );
     }
+
+    const Color frameTop = Color(0xFFFFFBF1);
+    const Color frameLeft = Color(0xFFEDE2CC);
+    const Color frameRight = Color(0xFFDDCFB4);
+
+    if (horizontal) {
+      // Tiang kusen belakang (y = r) digambar di belakang karakter.
+      _box(
+        canvas,
+        c + 0.36,
+        r.toDouble(),
+        c + 0.64,
+        r + 0.13,
+        0,
+        wallH,
+        top: frameTop,
+        left: frameLeft,
+        right: frameRight,
+        stroke: const Color(0x335A4322),
+        strokeWidth: 0.6,
+      );
+      // Daun pintu mengayun mulus terbuka ke arah luar-atas agar jalan lurus terbuka penuh.
+      _drawSwingingDoorLeaf(canvas, c, r, isExit: isExit, horizontal: true);
+    } else {
+      // Tiang kusen belakang-kiri (x = c) digambar di belakang karakter.
+      _box(
+        canvas,
+        c.toDouble(),
+        r + 0.36,
+        c + 0.13,
+        r + 0.64,
+        0,
+        wallH,
+        top: frameTop,
+        left: frameLeft,
+        right: frameRight,
+        stroke: const Color(0x335A4322),
+        strokeWidth: 0.6,
+      );
+      _drawSwingingDoorLeaf(canvas, c, r, isExit: isExit, horizontal: false);
+    }
+  }
+
+  /// Balok kusen atas (lintel) + tiang depan pintu digambar di atas karakter
+  /// saat karakter berjalan melewati ambang pintu agar efek kedalaman terlihat nyata.
+  void _drawDoorLintelsOverlay(Canvas canvas, int playerCol, int playerRow) {
+    const Color frameTop = Color(0xFFF0E6D2);
+    const Color frameLeft = Color(0xFFF8F2E4);
+    const Color frameRight = Color(0xFFE7DDC9);
+
+    for (int r = 0; r < map.length; r++) {
+      for (int c = 0; c < map[0].length; c++) {
+        if (map[r][c] != 'D') continue;
+        final bool isExit = _isExitDoor(c, r);
+        final bool horizontal = _isHorizontalDoor(c, r);
+
+        if (horizontal) {
+          // Tiang kusen depan (y = r + 1)
+          _box(
+            canvas,
+            c + 0.36,
+            r + 0.87,
+            c + 0.64,
+            r + 1.0,
+            0,
+            wallH,
+            top: frameTop,
+            left: frameLeft,
+            right: frameRight,
+            stroke: const Color(0x335A4322),
+            strokeWidth: 0.6,
+          );
+          // Balok atas kusen (z = 32..wallH) sehingga rongga z = 0..32 terbuka penuh.
+          _box(
+            canvas,
+            c + 0.34,
+            r.toDouble(),
+            c + 0.66,
+            r + 1.0,
+            32,
+            wallH - 32,
+            top: frameTop,
+            left: isExit ? AppPalette.mintDeep : frameLeft,
+            right: isExit ? const Color(0xFF2E9E6F) : frameRight,
+            stroke: const Color(0x335A4322),
+            strokeWidth: 0.6,
+          );
+        } else {
+          // Tiang kusen depan-kanan (x = c + 1)
+          _box(
+            canvas,
+            c + 0.87,
+            r + 0.36,
+            c + 1.0,
+            r + 0.64,
+            0,
+            wallH,
+            top: frameTop,
+            left: frameLeft,
+            right: frameRight,
+            stroke: const Color(0x335A4322),
+            strokeWidth: 0.6,
+          );
+          _box(
+            canvas,
+            c.toDouble(),
+            r + 0.34,
+            c + 1.0,
+            r + 0.66,
+            32,
+            wallH - 32,
+            top: frameTop,
+            left: isExit ? AppPalette.mintDeep : frameLeft,
+            right: isExit ? const Color(0xFF2E9E6F) : frameRight,
+            stroke: const Color(0x335A4322),
+            strokeWidth: 0.6,
+          );
+        }
+      }
+    }
+  }
+
+  void _drawSwingingDoorLeaf(
+    Canvas canvas,
+    int c,
+    int r, {
+    required bool isExit,
+    required bool horizontal,
+  }) {
+    final Color leafColor =
+        isExit ? AppPalette.mintDeep : const Color(0xFFC98A4B);
+    final Color leafDark =
+        isExit ? const Color(0xFF24855C) : const Color(0xFF9C632D);
+
+    // Pintu interior selalu terbuka lebar; pintu keluar beranimasi membuka mulus (doorOpenT).
+    final double openAmount = isExit ? doorOpenT.clamp(0.25, 1.0) : 0.92;
+    final double theta = (1.0 - openAmount) * (pi * 0.42);
+    const double leafLen = 0.72;
+    const double leafH = 31.0;
+
+    late final Offset hinge;
+    late final Offset tip;
+    if (horizontal) {
+      // Berengsel di tepi belakang (c + 0.5, r + 0.12), terbuka ke sisi luar (+x).
+      final double hx = c + 0.50;
+      final double hy = r + 0.12;
+      final double tx = hx + cos(theta) * leafLen;
+      final double ty = hy + sin(theta) * leafLen;
+      hinge = Offset(hx, hy);
+      tip = Offset(tx, ty);
+    } else {
+      // Berengsel di tepi kiri (c + 0.12, r + 0.5), terbuka ke bawah (+y).
+      final double hx = c + 0.12;
+      final double hy = r + 0.50;
+      final double tx = hx + sin(theta) * leafLen;
+      final double ty = hy + cos(theta) * leafLen;
+      hinge = Offset(hx, hy);
+      tip = Offset(tx, ty);
+    }
+
+    final Path leafFace = _quad(
+      _p(hinge.dx, hinge.dy, leafH),
+      _p(tip.dx, tip.dy, leafH),
+      _p(tip.dx, tip.dy, 1.0),
+      _p(hinge.dx, hinge.dy, 1.0),
+    );
+    _fill(canvas, leafFace, leafColor);
+    _stroke(canvas, leafFace, leafDark, 1.1);
+
+    // Gagang kecil di ujung daun pintu.
+    final Offset knobPos = _p(
+      hinge.dx + (tip.dx - hinge.dx) * 0.82,
+      hinge.dy + (tip.dy - hinge.dy) * 0.82,
+      14.0,
+    );
+    canvas.drawCircle(knobPos, 1.6, Paint()..color = const Color(0xFFFFD97A));
   }
 
   // ── RUMPUT & TITIK KUMPUL ──────────────────────────────────────
@@ -3519,6 +4352,21 @@ class _GameCanvasPainter extends CustomPainter {
       final p = _p(c + 0.3 + i * 0.35, r + 0.7, 1);
       canvas.drawLine(p, p + const Offset(-1, -3.5), blade);
       canvas.drawLine(p, p + const Offset(1.5, -2.5), blade);
+    }
+
+    // Jalan setapak lurus dari pintu keluar menuju Titik Kumpul ('X').
+    if (map[r].contains('X')) {
+      _fill(
+        canvas,
+        _tilePath(c.toDouble(), r + 0.16, c + 1.0, r + 0.84, 0.35),
+        const Color(0xFFF3E6CE),
+      );
+      _stroke(
+        canvas,
+        _tilePath(c.toDouble(), r + 0.16, c + 1.0, r + 0.84, 0.35),
+        const Color(0x337A6242),
+        0.7,
+      );
     }
   }
 
@@ -3607,7 +4455,136 @@ class _GameCanvasPainter extends CustomPainter {
     _fill(canvas, path, color);
   }
 
-  // ── MEJA & KURSI ───────────────────────────────────────────────
+  // ── MEJA & KURSI (DENGAN MODE CUTAWAY KOLONG MEJA) ───────────────
+  void _drawDeskBackLayer(Canvas canvas, int c, int r) {
+    final wob = _wob(c, r);
+    canvas.save();
+    canvas.translate(wob, 0);
+    _floorShadow(canvas, c, r, 36, 14);
+    _drawChair(canvas, c, r);
+
+    const legDark = Color(0xFF40526B);
+    for (final corner in const [(0.13, 0.13), (0.87, 0.13)]) {
+      final base = _p(c + corner.$1, r + corner.$2, 0);
+      canvas.drawLine(
+        base,
+        base - const Offset(0, 12.5),
+        Paint()
+          ..color = legDark
+          ..strokeWidth = 2.3
+          ..strokeCap = StrokeCap.round,
+      );
+    }
+    canvas.restore();
+  }
+
+  void _drawDeskCutawayOverlay(
+    Canvas canvas,
+    int c,
+    int r,
+    double cutawayT,
+  ) {
+    final wob = _wob(c, r);
+    canvas.save();
+    canvas.translate(wob, 0);
+
+    const legColor = Color(0xFF5A6E8A);
+    for (final corner in const [(0.13, 0.87), (0.87, 0.87)]) {
+      final base = _p(c + corner.$1, r + corner.$2, 0);
+      canvas.drawLine(
+        base,
+        base - const Offset(0, 12.5),
+        Paint()
+          ..color = legColor
+          ..strokeWidth = 2.5
+          ..strokeCap = StrokeCap.round,
+      );
+    }
+
+    final double topAlpha = (1.0 - cutawayT * 0.64).clamp(0.34, 1.0);
+    final double frontPanelAlpha = (1.0 - cutawayT * 0.94).clamp(0.0, 1.0);
+
+    if (frontPanelAlpha > 0.04) {
+      _fill(
+        canvas,
+        _quadL(c, r, 0.16, 0.84, 4.5, 12.5),
+        const Color(0xFFE0A05C).withValues(alpha: frontPanelAlpha),
+      );
+    }
+
+    _box(
+      canvas,
+      c + 0.07,
+      r + 0.07,
+      c + 0.93,
+      r + 0.93,
+      12.5,
+      3.4,
+      top: const Color(0xFFF0AE63).withValues(alpha: topAlpha),
+      left: const Color(0xFFD58C42).withValues(alpha: topAlpha),
+      right: const Color(0xFFB96F2E).withValues(alpha: topAlpha),
+      stroke: AppPalette.mintDeep.withValues(alpha: 0.45 + cutawayT * 0.45),
+      strokeWidth: 1.0,
+    );
+
+    _drawDeskItems(canvas, c, r, alpha: (topAlpha + 0.15).clamp(0.0, 1.0));
+    _drawSafeMarker(canvas, c, r);
+    canvas.restore();
+  }
+
+  void _drawDeskItems(Canvas canvas, int c, int r, {double alpha = 1.0}) {
+    final double slide =
+        quakeActive ? sin(pose.timeSec * 20.0 + c * 1.7 + r) * 0.035 : 0.0;
+    _box(
+      canvas,
+      c + 0.18 + slide,
+      r + 0.58 - slide * 0.5,
+      c + 0.34 + slide,
+      r + 0.76 - slide * 0.5,
+      16,
+      2.3,
+      top: const Color(0xFF2F7DC4).withValues(alpha: alpha),
+      left: const Color(0xFF1F5C93).withValues(alpha: alpha),
+      right: const Color(0xFF275F8E).withValues(alpha: alpha),
+      stroke: const Color(0x332A1708).withValues(alpha: 0.2 * alpha),
+      strokeWidth: 0.4,
+    );
+    _box(
+      canvas,
+      c + 0.21 - slide * 0.7,
+      r + 0.60 + slide * 0.5,
+      c + 0.37 - slide * 0.7,
+      r + 0.78 + slide * 0.5,
+      18.3,
+      2.0,
+      top: const Color(0xFFFFF8EC).withValues(alpha: alpha),
+      left: const Color(0xFFEADFC8).withValues(alpha: alpha),
+      right: const Color(0xFFF3E9D6).withValues(alpha: alpha),
+      stroke: const Color(0x332A1708).withValues(alpha: 0.2 * alpha),
+      strokeWidth: 0.4,
+    );
+    final double pencilRoll =
+        quakeActive ? cos(pose.timeSec * 16.0 + r * 2.0) * 0.06 : 0.0;
+    final pencilA = _p(c + 0.58 + pencilRoll, r + 0.28 + pencilRoll, 16.6);
+    final pencilB = _p(c + 0.78 + pencilRoll, r + 0.40 + pencilRoll, 16.6);
+    canvas.drawLine(
+      pencilA,
+      pencilB,
+      Paint()
+        ..color = AppPalette.sunnyDeep.withValues(alpha: alpha)
+        ..strokeWidth = 1.7
+        ..strokeCap = StrokeCap.round,
+    );
+    canvas.drawLine(
+      pencilB,
+      pencilB + const Offset(2.5, 1.4),
+      Paint()
+        ..color = const Color(0xFF3A2A20).withValues(alpha: alpha)
+        ..strokeWidth = 1.7
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
   void _drawDesk(
     Canvas canvas,
     int c,
@@ -3686,53 +4663,7 @@ class _GameCanvasPainter extends CustomPainter {
       const Color(0xFFEFB471),
     );
 
-    // Buku & pensil di atas meja.
-    _box(
-      canvas,
-      c + 0.18,
-      r + 0.58,
-      c + 0.34,
-      r + 0.76,
-      16,
-      2.3,
-      top: const Color(0xFF2F7DC4),
-      left: const Color(0xFF1F5C93),
-      right: const Color(0xFF275F8E),
-      stroke: const Color(0x332A1708),
-      strokeWidth: 0.4,
-    );
-    _box(
-      canvas,
-      c + 0.21,
-      r + 0.60,
-      c + 0.37,
-      r + 0.78,
-      18.3,
-      2.0,
-      top: const Color(0xFFFFF8EC),
-      left: const Color(0xFFEADFC8),
-      right: const Color(0xFFF3E9D6),
-      stroke: const Color(0x332A1708),
-      strokeWidth: 0.4,
-    );
-    final pencilA = _p(c + 0.58, r + 0.28, 16.6);
-    final pencilB = _p(c + 0.78, r + 0.40, 16.6);
-    canvas.drawLine(
-      pencilA,
-      pencilB,
-      Paint()
-        ..color = AppPalette.sunnyDeep
-        ..strokeWidth = 1.7
-        ..strokeCap = StrokeCap.round,
-    );
-    canvas.drawLine(
-      pencilB,
-      pencilB + const Offset(2.5, 1.4),
-      Paint()
-        ..color = const Color(0xFF3A2A20)
-        ..strokeWidth = 1.7
-        ..strokeCap = StrokeCap.round,
-    );
+    _drawDeskItems(canvas, c, r);
 
     // Penanda zona aman.
     _drawSafeMarker(canvas, c, r);
@@ -3804,16 +4735,15 @@ class _GameCanvasPainter extends CustomPainter {
       return;
     }
 
-    // Aura hijau berdenyut di lantai.
+    // Aura hijau berdenyut di lantai (tanpa MaskFilter.blur).
     canvas.drawOval(
       Rect.fromCenter(
         center: center,
-        width: 34 + pulse * 8,
-        height: 17 + pulse * 4,
+        width: 36 + pulse * 8,
+        height: 18 + pulse * 4,
       ),
       Paint()
-        ..color = AppPalette.mint.withValues(alpha: 0.20 + pulse * 0.15)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+        ..color = AppPalette.mint.withValues(alpha: 0.16 + pulse * 0.12),
     );
     canvas.drawOval(
       Rect.fromCenter(center: center, width: 30, height: 15),
@@ -3866,19 +4796,23 @@ class _GameCanvasPainter extends CustomPainter {
     bool showPointer = false,
     Color fg = Colors.white,
   }) {
-    final tp = TextPainter(
-      text: TextSpan(
-        text: text,
-        style: TextStyle(
-          fontFamily: 'Roboto',
-          fontSize: fontSize,
-          fontWeight: FontWeight.w800,
-          color: fg,
-          letterSpacing: 0.2,
+    final String cacheKey = '$text|$fontSize|${fg.hashCode}';
+    final TextPainter tp = _pillTextCache.putIfAbsent(
+      cacheKey,
+      () => TextPainter(
+        text: TextSpan(
+          text: text,
+          style: TextStyle(
+            fontFamily: 'Roboto',
+            fontSize: fontSize,
+            fontWeight: FontWeight.w800,
+            color: fg,
+            letterSpacing: 0.2,
+          ),
         ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
+        textDirection: TextDirection.ltr,
+      )..layout(),
+    );
 
     final rect = Rect.fromCenter(
       center: center,
@@ -3956,13 +4890,13 @@ class _GameCanvasPainter extends CustomPainter {
     }
   }
 
-  // ── PARTIKEL (pecahan kaca, debu) ──────────────────────────────
+  // ── PARTIKEL (pecahan kaca, debu langkah, debu plafon) ─────────
   void _drawParticles(Canvas canvas) {
     final paint = Paint();
     for (final p in particles) {
       final gx = p.x / 27.0;
       final gy = p.y / 27.0;
-      final pos = _p(gx, gy, p.type == 'shard' ? 18 : 3);
+      final pos = _p(gx, gy, p.type == 'shard' ? 18 : p.z);
       if (p.type == 'shard') {
         canvas.save();
         canvas.translate(pos.dx, pos.dy);
@@ -3985,432 +4919,40 @@ class _GameCanvasPainter extends CustomPainter {
             ..strokeWidth = 0.4,
         );
         canvas.restore();
+      } else if (p.type == 'ceiling_dust') {
+        final double lifeRatio = (p.life / p.maxLife).clamp(0.0, 1.0);
+        paint.color = const Color(0xFFEADBC4)
+            .withValues(alpha: (lifeRatio * 0.55).clamp(0.0, 1.0));
+        canvas.drawCircle(pos, p.r, paint);
       } else {
         paint.color = const Color(0xFF8C7A5E)
-            .withValues(alpha: (p.life / 22.0 * 0.45).clamp(0.0, 1.0));
+            .withValues(alpha: (p.life / p.maxLife * 0.45).clamp(0.0, 1.0));
         canvas.drawCircle(pos, p.r, paint);
       }
     }
   }
 
   // ══════════════════════════════════════════════════════════════
-  //  KARAKTER SISWA — GAYA CHIBI LUCU
+  //  KARAKTER SISWA SD 2D BERSENDI HALUS (RIGGING 2D)
   // ══════════════════════════════════════════════════════════════
-  void _drawPlayer(Canvas canvas) {
+  void _drawPlayer(Canvas canvas, {required bool underDesk}) {
     final col = px / 27.0;
     final row = py / 27.0;
     final iso = _p(col + 0.5, row + 0.5, 0);
     final cx = iso.dx;
-    final cy = iso.dy + 1;
-    final sheltered = shelterStage != ShelterStage.none;
+    final cy = iso.dy + 1.5;
 
     canvas.save();
     canvas.translate(cx, cy);
-
-    // Bayangan di lantai.
-    canvas.drawOval(
-      Rect.fromCenter(
-        center: const Offset(0, 1.5),
-        width: sheltered ? 20 : 16,
-        height: sheltered ? 7 : 5.5,
-      ),
-      Paint()
-        ..color = const Color(0x33120D08)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.5),
-    );
-
-    if (sheltered) {
-      canvas.save();
-      canvas.scale(0.78);
-      _drawShelterPose(canvas);
-      canvas.restore();
-    } else {
-      _drawStandPose(canvas);
-    }
+    Student2DRig.paint(canvas, pose, underDesk: underDesk);
     canvas.restore();
 
+    final double badgeYOffset = 44.0 - pose.crouchT.clamp(0.0, 1.0) * 14.0;
     _drawStageBadge(
       canvas,
       cx,
-      cy - (sheltered ? 38 : 49),
+      cy - badgeYOffset,
     );
-  }
-
-  void _drawStandPose(Canvas canvas) {
-    final walkingCycle = walking ? sin(animTime / 3.4) : 0.0;
-    final bob = walking
-        ? (sin(animTime / 3.4).abs() * 1.6)
-        : sin(animTime / 10.0) * 0.9;
-
-    canvas.save();
-    canvas.translate(0, -bob);
-
-    const skin = Color(0xFFF6C9A0);
-    const skinShade = Color(0xFFE0AF82);
-    const pants = Color(0xFF3F5680);
-    const pantsDark = Color(0xFF314464);
-    const shirt = Color(0xFFFFFBF1);
-    const hair = Color(0xFF38261F);
-
-    // Kaki + sepatu.
-    for (int side = 0; side < 2; side++) {
-      final dir = side == 0 ? -1.0 : 1.0;
-      final swing = walkingCycle * 2.2 * dir;
-      final x = side == 0 ? -5.6 : 1.8;
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(x, -11 + swing, 4.2, 9.5),
-          const Radius.circular(2),
-        ),
-        Paint()..color = pants,
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(x - 0.8, -3.2 + swing, 5.6, 3.4),
-          const Radius.circular(1.5),
-        ),
-        Paint()..color = const Color(0xFF2B3550),
-      );
-    }
-
-    // Tas ransel di belakang badan.
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(-12.5, -27, 7.5, 13),
-        const Radius.circular(3.2),
-      ),
-      Paint()..color = AppPalette.coralDeep,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(-12.0, -25.5, 6.5, 5.4),
-        const Radius.circular(2.2),
-      ),
-      Paint()..color = AppPalette.coral,
-    );
-
-    // Badan / seragam putih.
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(-8.2, -26, 16.4, 16.5),
-        const Radius.circular(5),
-      ),
-      Paint()..color = shirt,
-    );
-    // Sisi badan berbayang.
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(2.4, -26, 5.8, 16.5),
-        const Radius.circular(4),
-      ),
-      Paint()..color = const Color(0xFFEDE5D3),
-    );
-    // Dasai / dasi kecil.
-    canvas.drawPath(
-      Path()
-        ..moveTo(-1.4, -26)
-        ..lineTo(1.4, -26)
-        ..lineTo(2.2, -21.5)
-        ..lineTo(0, -19.5)
-        ..lineTo(-2.2, -21.5)
-        ..close(),
-      Paint()..color = AppPalette.coralDeep,
-    );
-    // Kantong kecil.
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(-6.2, -18.5, 4.4, 3.0),
-        const Radius.circular(1),
-      ),
-      Paint()..color = const Color(0xFFE6DCC6),
-    );
-
-    // Lengan.
-    for (int side = 0; side < 2; side++) {
-      final x = side == 0 ? -11.0 : 7.4;
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(x, -25.5, 3.6, 11),
-          const Radius.circular(1.8),
-        ),
-        Paint()..color = side == 0 ? shirt : const Color(0xFFEFE6D4),
-      );
-      canvas.drawCircle(
-        Offset(x + 1.8, -14.2),
-        2.2,
-        Paint()..color = skin,
-      );
-    }
-
-    // Leher.
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(-2.2, -28.5, 4.4, 3.5),
-        const Radius.circular(1.4),
-      ),
-      Paint()..color = skinShade,
-    );
-
-    // Kepala.
-    const headCenter = Offset(0, -35);
-    canvas.drawCircle(headCenter, 8.8, Paint()..color = skin);
-    // Telinga.
-    canvas.drawCircle(const Offset(-8.3, -34.6), 2.1, Paint()..color = skin);
-    canvas.drawCircle(const Offset(8.3, -34.6), 2.1, Paint()..color = skin);
-
-    // Rambut.
-    canvas.save();
-    canvas.clipPath(
-        Path()..addOval(Rect.fromCircle(center: headCenter, radius: 9.1)));
-    canvas.drawRect(
-      const Rect.fromLTWH(-9.5, -45.5, 19, 9.5),
-      Paint()..color = hair,
-    );
-    // Poni bergerigi.
-    final fringe = Path()..moveTo(-9.5, -36.5);
-    for (int i = 0; i < 6; i++) {
-      fringe.lineTo(-9.5 + i * 3.2, -35.6);
-      fringe.lineTo(-9.5 + i * 3.2 + 1.6, -38.4);
-    }
-    fringe
-      ..lineTo(9.5, -36.5)
-      ..lineTo(9.5, -45.5)
-      ..lineTo(-9.5, -45.5)
-      ..close();
-    _fill(canvas, fringe, hair);
-    canvas.restore();
-
-    // Wajah (sembunyikan saat menghadap atas).
-    if (facing != Facing.up) {
-      final shiftX =
-          facing == Facing.left ? -1.6 : (facing == Facing.right ? 1.6 : 0.0);
-      final scared = quakeActive;
-
-      // Mata putih.
-      for (int side = 0; side < 2; side++) {
-        final ex = side == 0 ? -3.6 : 3.6;
-        canvas.save();
-        if (facing == Facing.left || facing == Facing.right) {
-          if ((facing == Facing.left && side == 1) ||
-              (facing == Facing.right && side == 0)) {
-            canvas.restore();
-            continue;
-          }
-        }
-        canvas.drawOval(
-          Rect.fromCenter(
-            center: Offset(ex + shiftX, -35.2),
-            width: scared ? 4.6 : 3.8,
-            height: scared ? 5.6 : 4.8,
-          ),
-          Paint()..color = Colors.white,
-        );
-        canvas.drawCircle(
-          Offset(ex + shiftX, -35.0),
-          scared ? 2.1 : 1.8,
-          Paint()..color = const Color(0xFF2B2D42),
-        );
-        canvas.drawCircle(
-          Offset(ex + shiftX - 0.6, -35.7),
-          0.6,
-          Paint()..color = Colors.white,
-        );
-        canvas.restore();
-      }
-
-      // Pipi merona.
-      final blush = Paint()..color = AppPalette.coral.withValues(alpha: 0.5);
-      canvas.drawCircle(Offset(-6.0 + shiftX, -31.6), 1.7, blush);
-      canvas.drawCircle(Offset(6.0 + shiftX, -31.6), 1.7, blush);
-
-      // Mulut.
-      if (scared) {
-        canvas.drawOval(
-          Rect.fromCenter(
-            center: Offset(shiftX, -30.4),
-            width: 3.0,
-            height: 3.8,
-          ),
-          Paint()..color = const Color(0xFF9E3A2C),
-        );
-        // Keringat.
-        final sweat = Path()
-          ..moveTo(8.4 + shiftX, -39.5)
-          ..quadraticBezierTo(10.2 + shiftX, -37.2, 9.4 + shiftX, -36.2)
-          ..quadraticBezierTo(7.8 + shiftX, -36.6, 8.4 + shiftX, -39.5)
-          ..close();
-        _fill(canvas, sweat, const Color(0xFF57C7F2));
-      } else {
-        canvas.drawArc(
-          Rect.fromCenter(
-            center: Offset(shiftX, -31),
-            width: 5.6,
-            height: 4.2,
-          ),
-          0.15,
-          pi - 0.3,
-          false,
-          Paint()
-            ..color = const Color(0xFF8E4A38)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.0
-            ..strokeCap = StrokeCap.round,
-        );
-      }
-    }
-
-    canvas.restore();
-  }
-
-  void _drawShelterPose(Canvas canvas) {
-    final holdOn = shelterStage == ShelterStage.holdOn;
-    final tremor = holdOn ? sin(animTime / 2.4) * 0.8 : 0.0;
-    final duck = shelterStage == ShelterStage.drop ? 1.5 : 0.0;
-
-    canvas.save();
-    canvas.translate(tremor, duck);
-
-    const skin = Color(0xFFF6C9A0);
-    const pants = Color(0xFF3F5680);
-    const shirt = Color(0xFFFFFBF1);
-    const hair = Color(0xFF38261F);
-
-    // Kaki terlipat.
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(-9.5, -6.0, 8.0, 5.0),
-        const Radius.circular(2.2),
-      ),
-      Paint()..color = pants,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(1.5, -6.0, 8.0, 5.0),
-        const Radius.circular(2.2),
-      ),
-      Paint()..color = pants,
-    );
-    // Sepatu.
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(-10.2, -2.4, 8.6, 3.0),
-        const Radius.circular(1.4),
-      ),
-      Paint()..color = const Color(0xFF2B3550),
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(1.4, -2.4, 8.6, 3.0),
-        const Radius.circular(1.4),
-      ),
-      Paint()..color = const Color(0xFF2B3550),
-    );
-
-    // Ransel.
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(-12.5, -19.5, 7.0, 11),
-        const Radius.circular(3),
-      ),
-      Paint()..color = AppPalette.coralDeep,
-    );
-
-    // Badan membungkuk.
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(-8.0, -19.0, 16.0, 13.5),
-        const Radius.circular(5),
-      ),
-      Paint()..color = shirt,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(1.8, -19.0, 6.2, 13.5),
-        const Radius.circular(4),
-      ),
-      Paint()..color = const Color(0xFFEDE5D3),
-    );
-
-    // Kepala menunduk.
-    const headCenter = Offset(0, -25.5);
-    canvas.drawCircle(headCenter, 7.6, Paint()..color = skin);
-    canvas.save();
-    canvas.clipPath(
-      Path()..addOval(Rect.fromCircle(center: headCenter, radius: 7.9)),
-    );
-    canvas.drawRect(
-      const Rect.fromLTWH(-9, -34, 18, 8.2),
-      Paint()..color = hair,
-    );
-    canvas.restore();
-
-    // Mata terpejam + pipi.
-    final eye = Paint()
-      ..color = const Color(0xFF2B2D42)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0
-      ..strokeCap = StrokeCap.round;
-    canvas.drawArc(
-      Rect.fromCenter(
-        center: const Offset(-3.2, -25.0),
-        width: 3.6,
-        height: 3.0,
-      ),
-      0.15,
-      pi - 0.3,
-      false,
-      eye,
-    );
-    canvas.drawArc(
-      Rect.fromCenter(
-        center: const Offset(3.2, -25.0),
-        width: 3.6,
-        height: 3.0,
-      ),
-      0.15,
-      pi - 0.3,
-      false,
-      eye,
-    );
-    final blush = Paint()..color = AppPalette.coral.withValues(alpha: 0.5);
-    canvas.drawCircle(const Offset(-5.2, -22.3), 1.5, blush);
-    canvas.drawCircle(const Offset(5.2, -22.3), 1.5, blush);
-
-    // Lengan melindungi kepala.
-    final arm = Paint()
-      ..color = skin
-      ..strokeWidth = 4.2
-      ..strokeCap = StrokeCap.round;
-    if (holdOn) {
-      // Tangan memegang kaki meja.
-      canvas.drawLine(const Offset(-6.5, -17), const Offset(-10.5, -10), arm);
-      canvas.drawLine(const Offset(6.5, -17), const Offset(10.5, -10), arm);
-    } else {
-      // Tangan menyilang menutupi kepala.
-      canvas.drawLine(const Offset(-7.0, -18), const Offset(-3.4, -30), arm);
-      canvas.drawLine(const Offset(7.0, -18), const Offset(3.4, -30), arm);
-      // Telapak tangan.
-      canvas.drawCircle(const Offset(-3.2, -30.2), 2.0, Paint()..color = skin);
-      canvas.drawCircle(const Offset(3.2, -30.2), 2.0, Paint()..color = skin);
-    }
-
-    // Aura pelindung saat HOLD ON.
-    if (holdOn) {
-      final pulse = (sin(animTime / 4.0) * 0.5 + 0.5).clamp(0.0, 1.0);
-      canvas.drawArc(
-        Rect.fromCircle(center: const Offset(0, -17), radius: 15 + pulse * 1.5),
-        pi * 0.82,
-        pi * 1.36,
-        false,
-        Paint()
-          ..color = AppPalette.mintDeep.withValues(alpha: 0.45 + pulse * 0.25)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.8
-          ..strokeCap = StrokeCap.round,
-      );
-    }
-
-    canvas.restore();
   }
 
   void _drawStageBadge(Canvas canvas, double cx, double cy) {
@@ -4446,18 +4988,21 @@ class _GameCanvasPainter extends CustomPainter {
     canvas.drawCircle(center, 7.0, Paint()..color = Colors.white);
     canvas.drawCircle(center, 5.6, Paint()..color = color);
 
-    final tp = TextPainter(
-      text: TextSpan(
-        text: label,
-        style: const TextStyle(
-          fontFamily: 'Roboto',
-          fontSize: 7.5,
-          fontWeight: FontWeight.w900,
-          color: Colors.white,
+    final TextPainter tp = _badgeTextCache.putIfAbsent(
+      label,
+      () => TextPainter(
+        text: TextSpan(
+          text: label,
+          style: const TextStyle(
+            fontFamily: 'Roboto',
+            fontSize: 7.5,
+            fontWeight: FontWeight.w900,
+            color: Colors.white,
+          ),
         ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
+        textDirection: TextDirection.ltr,
+      )..layout(),
+    );
     tp.paint(
         canvas, Offset(center.dx - tp.width / 2, center.dy - tp.height / 2));
   }
@@ -4506,5 +5051,6 @@ class _GameCanvasPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _GameCanvasPainter oldDelegate) => true;
+  bool shouldRepaint(covariant _GameCanvasPainter oldDelegate) =>
+      oldDelegate.data != data;
 }

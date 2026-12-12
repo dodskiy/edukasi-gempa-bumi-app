@@ -109,6 +109,32 @@ void main() {
     await tester.pump(const Duration(milliseconds: 250));
     expect(tester.takeException(), isNull);
 
+    // Gerakkan siswa 2D ke kanan menuju meja (2,2), lalu lakukan DROP -> COVER -> HOLD ON
+    await tester.ensureVisible(find.byIcon(Icons.keyboard_arrow_right_rounded));
+    await tester.tap(find.byIcon(Icons.keyboard_arrow_right_rounded));
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(tester.takeException(), isNull);
+
+    await tester.ensureVisible(find.text('DROP'));
+    await tester.tap(find.text('DROP'));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('COVER'), findsOneWidget);
+
+    await tester.tap(find.text('COVER'));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('HOLD ON'), findsOneWidget);
+
+    await tester.tap(find.text('HOLD ON'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.takeException(), isNull);
+
+    // Tunggu sisa durasi gempa 10 detik agar gempa berhenti otomatis meski siswa diam HOLD ON.
+    for (int i = 0; i < 35; i++) {
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+    expect(find.text('EVAKUASI! IKUTI PANAH →'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
     // Gulir ke bawah agar panel kontrol & alarm ikut diperiksa.
     final scrollable = find.byType(Scrollable).first;
     await tester.drag(scrollable, const Offset(0, -700));

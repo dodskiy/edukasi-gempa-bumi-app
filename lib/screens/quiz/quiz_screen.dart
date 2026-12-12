@@ -4,7 +4,7 @@ import '../../data/quiz_data.dart';
 import '../../data/user_progress_manager.dart';
 import '../../models/quiz_model.dart';
 import '../../theme/app_palette.dart';
-import '../../widgets/turtle_painter.dart';
+import '../../widgets/seismic_ui.dart';
 
 class QuizScreen extends StatefulWidget {
   const QuizScreen({super.key});
@@ -21,7 +21,6 @@ class _QuizScreenState extends State<QuizScreen> {
     Icons.workspace_premium_rounded,
     Icons.thumb_up_alt_rounded,
   ];
-
   static final RegExp _emojiPattern = RegExp(
     r'[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]',
     unicode: true,
@@ -73,18 +72,18 @@ class _QuizScreenState extends State<QuizScreen> {
     }
   }
 
-  QuizBadge _getBadge(int finalScore) {
-    for (var b in QuizData.badges) {
-      if (finalScore >= b.minScore) return b;
+  QuizBadge _getBadge(int percent) {
+    for (final b in QuizData.badges) {
+      if (percent >= b.minScore) return b;
     }
     return QuizData.badges.last;
   }
 
   IconData _badgeIcon(QuizBadge badge) {
-    final index = QuizData.badges.indexOf(badge);
-    if (index < 0) return _badgeIcons.first;
-    if (index >= _badgeIcons.length) return _badgeIcons.last;
-    return _badgeIcons[index];
+    final idx = QuizData.badges.indexOf(badge);
+    if (idx < 0) return _badgeIcons.first;
+    if (idx >= _badgeIcons.length) return _badgeIcons.last;
+    return _badgeIcons[idx];
   }
 
   void _showResultDialog() {
@@ -100,49 +99,47 @@ class _QuizScreenState extends State<QuizScreen> {
       builder: (ctx) {
         return Dialog(
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(28),
+            borderRadius: BorderRadius.circular(26),
           ),
           child: Container(
             padding: const EdgeInsets.all(22),
             decoration: BoxDecoration(
               color: AppPalette.cream,
-              borderRadius: BorderRadius.circular(28),
-              border: Border.all(color: Colors.white, width: 3),
+              borderRadius: BorderRadius.circular(26),
+              border: Border.all(color: AppPalette.lineBorder, width: 2),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Container(
-                  width: 84,
-                  height: 84,
+                  width: 82,
+                  height: 82,
                   decoration: BoxDecoration(
                     gradient: AppPalette.sunnyGradient,
                     shape: BoxShape.circle,
                     border: Border.all(color: Colors.white, width: 3),
-                    boxShadow: [
+                    boxShadow: const [
                       BoxShadow(
-                        color: AppPalette.sunnyDeep.withValues(alpha: 0.35),
-                        blurRadius: 14,
-                        offset: const Offset(0, 5),
+                        color: AppPalette.sunnyDark,
+                        offset: Offset(0, 4),
+                        blurRadius: 0,
                       ),
                     ],
                   ),
-                  alignment: Alignment.center,
                   child: Icon(
                     _badgeIcon(badge),
-                    size: 44,
-                    color: Colors.white,
+                    size: 42,
+                    color: AppPalette.navy,
                   ),
                 ),
                 const SizedBox(height: 14),
                 Text(
                   _clean(badge.title),
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 21,
-                    fontWeight: FontWeight.w900,
+                  style: antonStyle(
+                    size: 24,
                     color: AppPalette.navy,
-                    height: 1.25,
+                    height: 1.15,
                   ),
                 ),
                 const SizedBox(height: 6),
@@ -150,79 +147,48 @@ class _QuizScreenState extends State<QuizScreen> {
                   _clean(badge.description),
                   textAlign: TextAlign.center,
                   style: const TextStyle(
-                    fontSize: 13,
+                    fontSize: 12.5,
                     fontWeight: FontWeight.w600,
                     color: AppPalette.inkSoft,
-                    height: 1.5,
+                    height: 1.45,
                   ),
                 ),
                 const SizedBox(height: 16),
                 Container(
-                  width: double.infinity,
                   padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: AppPalette.lineBorder,
-                      width: 2.2,
-                    ),
+                  decoration: darkCardDecoration(
+                    borderColor: AppPalette.sunny.withValues(alpha: 0.45),
+                    radius: 18,
                   ),
-                  child: Column(
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          const Icon(
-                            Icons.bolt_rounded,
-                            color: AppPalette.sunnyDeep,
-                            size: 30,
-                          ),
-                          Text(
-                            '$_score',
-                            style: const TextStyle(
-                              fontSize: 34,
-                              height: 1.0,
-                              fontWeight: FontWeight.w900,
-                              color: AppPalette.sunnyDeep,
-                            ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 4, left: 3),
-                            child: Text(
-                              '/ $maxScore poin',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
-                                color: Color(0xFF8A6300),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(99),
-                        child: LinearProgressIndicator(
-                          value: _score / maxScore,
-                          minHeight: 8,
-                          backgroundColor: AppPalette.lineBorder,
-                          valueColor: const AlwaysStoppedAnimation<Color>(
-                            AppPalette.mintDeep,
-                          ),
+                      Text(
+                        '$_score',
+                        style: antonStyle(
+                          size: 36,
+                          color: AppPalette.sunny,
                         ),
                       ),
-                      const SizedBox(height: 7),
+                      const SizedBox(width: 6),
                       Text(
-                        'Benar $correctCount dari ${QuizData.questions.length} soal',
+                        '/ $maxScore poin',
                         style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: AppPalette.inkSoft,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: AppPalette.textWarm,
                         ),
                       ),
                     ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Benar $correctCount dari ${QuizData.questions.length} soal',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppPalette.navy,
                   ),
                 ),
                 const SizedBox(height: 18),
@@ -230,40 +196,6 @@ class _QuizScreenState extends State<QuizScreen> {
                   children: [
                     Expanded(
                       child: OutlinedButton(
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          side: const BorderSide(
-                            color: AppPalette.lineBorder,
-                            width: 1.8,
-                          ),
-                        ),
-                        onPressed: () {
-                          Navigator.pop(ctx);
-                          Navigator.pop(context);
-                        },
-                        child: const Text(
-                          'Kembali',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            color: AppPalette.navy,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppPalette.skyDeep,
-                          elevation: 0,
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
                         onPressed: () {
                           Navigator.pop(ctx);
                           setState(() {
@@ -273,15 +205,44 @@ class _QuizScreenState extends State<QuizScreen> {
                             _isAnswered = false;
                             _showHint = false;
                             _siagaMessage =
-                                'Kuis dimulai lagi. Semoga poinmu makin tinggi!';
+                                'Baca soal dengan teliti, lalu pilih jawaban yang paling tepat.';
                           });
                         },
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppPalette.navy,
+                          side: const BorderSide(
+                            color: AppPalette.lineBorder,
+                            width: 1.8,
+                          ),
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
                         child: const Text(
                           'Ulangi',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
+                          style: TextStyle(fontWeight: FontWeight.w900),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: ElevatedButton(
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          Navigator.pop(context);
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppPalette.crimson,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
                           ),
+                        ),
+                        child: const Text(
+                          'Selesai',
+                          style: TextStyle(fontWeight: FontWeight.w900),
                         ),
                       ),
                     ),
@@ -299,382 +260,196 @@ class _QuizScreenState extends State<QuizScreen> {
   Widget build(BuildContext context) {
     final question = QuizData.questions[_currentIndex];
     final int total = QuizData.questions.length;
+    final bool isLast = _currentIndex == total - 1;
+    final bool isCorrect =
+        _isAnswered && _selectedOptionIndex == question.correctOptionIndex;
 
-    return Scaffold(
-      backgroundColor: const Color(0xFFCFEBFA),
-      body: SafeArea(
-        bottom: false,
-        child: Center(
-          child: Container(
-            constraints: const BoxConstraints(maxWidth: 480),
-            color: AppPalette.cream,
-            child: Column(
-              children: [
-                _buildTopBar(total),
-                Expanded(
-                  child: SingleChildScrollView(
-                    physics: const BouncingScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _buildMissionBanner(total),
-                        const SizedBox(height: 14),
-                        _buildQuestionCard(question),
-                        const SizedBox(height: 12),
-                        const Text(
-                          'Pilih jawabanmu:',
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w800,
-                            color: AppPalette.navy,
-                          ),
-                        ),
-                        const SizedBox(height: 9),
-                        ...List.generate(question.options.length, (index) {
-                          return _buildOptionCard(question, index);
-                        }),
-                        if (_isAnswered) ...[
-                          const SizedBox(height: 2),
-                          _buildFeedbackCard(question),
-                          const SizedBox(height: 12),
-                          _buildNextButton(total),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-                _buildSiagaAssistant(),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTopBar(int total) {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: AppPalette.headerGradient,
-        borderRadius: BorderRadius.only(
-          bottomLeft: Radius.circular(24),
-          bottomRight: Radius.circular(24),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Color(0x3331355A),
-            blurRadius: 12,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-      child: Row(
-        children: [
-          Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: () => Navigator.pop(context),
-              borderRadius: BorderRadius.circular(50),
-              child: Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.18),
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.35),
-                  ),
-                ),
-                alignment: Alignment.center,
-                child: const Icon(
-                  Icons.arrow_back_rounded,
-                  color: Colors.white,
-                  size: 19,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'SOAL ${_currentIndex + 1} DARI $total',
-                  style: const TextStyle(
-                    fontSize: 9,
-                    color: Color(0xFFDDF4FF),
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.9,
-                  ),
-                ),
-                const Text(
-                  'Kuis Siaga Gempa',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.18),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.35),
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.bolt_rounded,
-                  color: AppPalette.sunny,
-                  size: 15,
-                ),
-                const SizedBox(width: 3),
-                Text(
-                  '$_score',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w900,
-                    color: Colors.white,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildMissionBanner(int total) {
-    return Container(
-      margin: const EdgeInsets.only(top: 14),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [AppPalette.grape, AppPalette.grapeDeep],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: Colors.white, width: 3),
-        boxShadow: [
-          BoxShadow(
-            color: AppPalette.grapeDeep.withValues(alpha: 0.5),
-            offset: const Offset(0, 5),
-            blurRadius: 0,
-          ),
-        ],
-      ),
+    return SeismicScreenShell(
       child: Column(
         children: [
-          Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.22),
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.45),
-                    width: 2,
-                  ),
-                ),
-                padding: const EdgeInsets.all(5),
-                child: const CustomPaint(
-                  painter: TurtlePainter(expression: TurtleExpression.happy),
-                ),
-              ),
-              const SizedBox(width: 10),
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Misi Kuis Siaga',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                      ),
-                    ),
-                    SizedBox(height: 2),
-                    Text(
-                      'Jawab tepat, kumpulkan poin aktivitas, dan buka lencana!',
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        color: Color(0xFFF1ECFF),
-                        height: 1.35,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 9,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  '${_currentIndex + 1}/$total',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w900,
-                    color: AppPalette.grapeDeep,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(99),
-            child: LinearProgressIndicator(
-              value: (_currentIndex + (_isAnswered ? 1 : 0)) / total,
-              minHeight: 7,
-              backgroundColor: Colors.white.withValues(alpha: 0.24),
-              valueColor: const AlwaysStoppedAnimation<Color>(
-                AppPalette.sunny,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildQuestionCard(QuizQuestion question) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(15),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppPalette.lineBorder, width: 2.2),
-        boxShadow: const [
-          BoxShadow(
-            color: AppPalette.shadow3D,
-            offset: Offset(0, 5),
-            blurRadius: 0,
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: AppPalette.skyMist,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  'Soal ${_currentIndex + 1}',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w900,
-                    color: AppPalette.skyDeep,
-                  ),
-                ),
-              ),
-              GestureDetector(
-                onTap: () => setState(() => _showHint = !_showHint),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppPalette.sunnySoft,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: const Row(
-                    children: [
-                      Icon(
-                        Icons.lightbulb_outline_rounded,
-                        size: 15,
-                        color: AppPalette.sunnyDeep,
-                      ),
-                      SizedBox(width: 3),
-                      Text(
-                        'Petunjuk',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w900,
-                          color: Color(0xFF8A6300),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          if (_showHint) ...[
-            const SizedBox(height: 9),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(11),
+          SeismicHeaderBar(
+            eyebrow: 'Misi Kuis Siaga',
+            title: 'Kuis Siaga Gempa',
+            onBack: () => Navigator.pop(context),
+            trailing: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
-                color: AppPalette.sunnySoft.withValues(alpha: 0.65),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: AppPalette.sunny.withValues(alpha: 0.55),
-                ),
+                color: AppPalette.sunny,
+                borderRadius: BorderRadius.circular(999),
               ),
               child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   const Icon(
-                    Icons.lightbulb_rounded,
-                    size: 17,
-                    color: AppPalette.sunnyDeep,
+                    Icons.bolt_rounded,
+                    size: 14,
+                    color: AppPalette.navy,
                   ),
-                  const SizedBox(width: 7),
-                  Expanded(
-                    child: Text(
-                      _clean(question.hint),
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        height: 1.5,
-                        color: Color(0xFF7A5600),
-                      ),
+                  const SizedBox(width: 3),
+                  Text(
+                    '$_score poin',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w900,
+                      color: AppPalette.navy,
                     ),
                   ),
                 ],
               ),
             ),
-          ],
-          const SizedBox(height: 12),
-          Text(
-            _clean(question.question),
-            style: const TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w800,
-              color: AppPalette.navy,
-              height: 1.45,
+            bottomChild: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      'Soal ${_currentIndex + 1} dari $total',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: AppPalette.textWarm,
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      '${(((_currentIndex + 1) / total) * 100).round()}%',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w900,
+                        color: AppPalette.sunny,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(99),
+                  child: LinearProgressIndicator(
+                    value: (_currentIndex + 1) / total,
+                    minHeight: 7,
+                    backgroundColor: Colors.white.withValues(alpha: 0.16),
+                    valueColor: const AlwaysStoppedAnimation<Color>(
+                      AppPalette.sunny,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: SingleChildScrollView(
+              physics: const BouncingScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 26),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildCoachStrip(isCorrect),
+                  const SizedBox(height: 12),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(16),
+                    decoration: warmCardDecoration(radius: 20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppPalette.crimson.withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(7),
+                              ),
+                              child: Text(
+                                'PERTANYAAN ${_currentIndex + 1}',
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w900,
+                                  color: AppPalette.crimson,
+                                  letterSpacing: 0.8,
+                                ),
+                              ),
+                            ),
+                            const Spacer(),
+                            if (!_isAnswered)
+                              GestureDetector(
+                                onTap: () =>
+                                    setState(() => _showHint = !_showHint),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Icons.lightbulb_outline_rounded,
+                                      size: 16,
+                                      color: _showHint
+                                          ? AppPalette.sunnyDark
+                                          : AppPalette.inkSoft,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      _showHint ? 'Tutup Hint' : 'Lihat Hint',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: _showHint
+                                            ? AppPalette.sunnyDark
+                                            : AppPalette.inkSoft,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          _clean(question.question),
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w900,
+                            color: AppPalette.navy,
+                            height: 1.38,
+                          ),
+                        ),
+                        if (_showHint && !_isAnswered) ...[
+                          const SizedBox(height: 10),
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: AppPalette.sunnySoft,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: AppPalette.sunny),
+                            ),
+                            child: Text(
+                              _clean(question.hint),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: AppPalette.navy,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  ...List.generate(question.options.length, (i) {
+                    return _buildOptionCard(question, i);
+                  }),
+                  if (_isAnswered) ...[
+                    const SizedBox(height: 6),
+                    _buildFeedbackBox(question, isCorrect),
+                    const SizedBox(height: 14),
+                    TactileButton(
+                      label: isLast ? 'Lihat Poin & Lencana' : 'Soal Berikutnya',
+                      onTap: _nextQuestion,
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
         ],
@@ -682,271 +457,159 @@ class _QuizScreenState extends State<QuizScreen> {
     );
   }
 
-  Widget _buildOptionCard(QuizQuestion question, int index) {
-    final bool isSelected = _selectedOptionIndex == index;
-    final bool isCorrect = index == question.correctOptionIndex;
+  Widget _buildCoachStrip(bool isCorrect) {
+    final Color bg = _isAnswered
+        ? (isCorrect ? AppPalette.mintSoft : AppPalette.coralSoft)
+        : Colors.white;
+    final Color border = _isAnswered
+        ? (isCorrect ? AppPalette.mintDeep : AppPalette.crimson)
+        : AppPalette.lineBorder;
 
-    Color borderColor = AppPalette.lineBorder;
-    double borderWidth = 2;
-    Color shadowColor = AppPalette.shadow3D;
-    Color badgeBg = AppPalette.skyMist;
-    Color badgeText = AppPalette.skyDeep;
-    IconData? trailingIcon;
-    Color? trailingColor;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: border, width: 1.4),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            _isAnswered
+                ? (isCorrect ? Icons.check_circle_rounded : Icons.info_rounded)
+                : Icons.campaign_rounded,
+            size: 18,
+            color: _isAnswered
+                ? (isCorrect ? AppPalette.mintDeep : AppPalette.crimson)
+                : AppPalette.crimson,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              _siagaMessage,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: AppPalette.navy,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOptionCard(QuizQuestion question, int i) {
+    final bool selected = _selectedOptionIndex == i;
+    final bool rightOption = i == question.correctOptionIndex;
+
+    Color bg = Colors.white;
+    Color border = AppPalette.lineBorder;
+    Color badgeBg = AppPalette.trackLight;
+    Color badgeFg = AppPalette.navy;
 
     if (_isAnswered) {
-      if (isCorrect) {
-        borderColor = AppPalette.mintDeep;
-        borderWidth = 2.4;
-        shadowColor = const Color(0xFFC8EFDA);
+      if (rightOption) {
+        bg = AppPalette.mintSoft;
+        border = AppPalette.mintDeep;
         badgeBg = AppPalette.mintDeep;
-        badgeText = Colors.white;
-        trailingIcon = Icons.check_circle_rounded;
-        trailingColor = AppPalette.mintDeep;
-      } else if (isSelected) {
-        borderColor = AppPalette.coralDeep;
-        borderWidth = 2.4;
-        shadowColor = const Color(0xFFF7CFC8);
-        badgeBg = AppPalette.coralDeep;
-        badgeText = Colors.white;
-        trailingIcon = Icons.cancel_rounded;
-        trailingColor = AppPalette.coralDeep;
+        badgeFg = Colors.white;
+      } else if (selected) {
+        bg = AppPalette.coralSoft;
+        border = AppPalette.crimson;
+        badgeBg = AppPalette.crimson;
+        badgeFg = Colors.white;
       }
     }
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: GestureDetector(
-        onTap: _isAnswered ? null : () => _answerQuestion(index),
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: borderColor, width: borderWidth),
-            boxShadow: [
-              BoxShadow(
-                color: shadowColor,
-                offset: const Offset(0, 4),
-                blurRadius: 0,
-              ),
-            ],
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: badgeBg,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  String.fromCharCode(65 + index),
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w900,
-                    color: badgeText,
+    final String letter = String.fromCharCode(65 + i);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: warmCardDecoration(
+        color: bg,
+        borderColor: border,
+        shadowColor: border == AppPalette.lineBorder
+            ? AppPalette.shadow3D
+            : border.withValues(alpha: 0.4),
+        radius: 16,
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: _isAnswered ? null : () => _answerQuestion(i),
+          borderRadius: BorderRadius.circular(16),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 13),
+            child: Row(
+              children: [
+                Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    color: badgeBg,
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    letter,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w900,
+                      color: badgeFg,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Text(
-                  _clean(question.options[index]),
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: AppPalette.navy,
-                    height: 1.45,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    _clean(question.options[i]),
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppPalette.navy,
+                      height: 1.35,
+                    ),
                   ),
                 ),
-              ),
-              if (trailingIcon != null) ...[
-                const SizedBox(width: 5),
-                Icon(trailingIcon, color: trailingColor, size: 24),
               ],
-            ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _buildFeedbackCard(QuizQuestion question) {
-    final bool isCorrect = _selectedOptionIndex == question.correctOptionIndex;
-    final String correctLetter =
-        String.fromCharCode(65 + question.correctOptionIndex);
-
+  Widget _buildFeedbackBox(QuizQuestion question, bool isCorrect) {
     return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(13),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: isCorrect ? const Color(0xFFE9FBF1) : AppPalette.coralSoft,
-        borderRadius: BorderRadius.circular(18),
+        color: isCorrect ? AppPalette.mintSoft : AppPalette.sunnySoft,
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: isCorrect ? AppPalette.mintDeep : AppPalette.coralDeep,
-          width: 2,
+          color: isCorrect ? AppPalette.mintDeep : AppPalette.sunny,
+          width: 1.5,
         ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Container(
-                width: 30,
-                height: 30,
-                decoration: BoxDecoration(
-                  color: isCorrect ? AppPalette.mintDeep : AppPalette.coralDeep,
-                  shape: BoxShape.circle,
-                ),
-                alignment: Alignment.center,
-                child: Icon(
-                  isCorrect ? Icons.check_rounded : Icons.lightbulb_rounded,
-                  size: 18,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  isCorrect ? 'Tepat sekali!' : 'Belum tepat, tidak apa-apa!',
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w900,
-                    color:
-                        isCorrect ? AppPalette.mintDeep : AppPalette.coralDeep,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
           Text(
-            isCorrect
-                ? _clean(question.explanation)
-                : 'Jawaban benar: $correctLetter. '
-                    '${_clean(question.explanation)}',
+            isCorrect ? 'Tepat sekali!' : 'Penjelasan Siaga',
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w900,
+              color: isCorrect ? AppPalette.forest : AppPalette.navy,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            _clean(question.explanation),
             style: const TextStyle(
-              fontSize: 12.8,
+              fontSize: 12.5,
               fontWeight: FontWeight.w600,
               color: AppPalette.navy,
-              height: 1.55,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildNextButton(int total) {
-    final bool isLast = _currentIndex == total - 1;
-    return SizedBox(
-      width: double.infinity,
-      child: GestureDetector(
-        onTap: _nextQuestion,
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 13),
-          decoration: BoxDecoration(
-            gradient:
-                isLast ? AppPalette.mintGradient : AppPalette.headerGradient,
-            borderRadius: BorderRadius.circular(16),
-            boxShadow: [
-              BoxShadow(
-                color: isLast ? AppPalette.forest : AppPalette.skyDeep,
-                offset: const Offset(0, 4),
-                blurRadius: 0,
-              ),
-            ],
-          ),
-          alignment: Alignment.center,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                isLast ? 'Lihat Poin & Lencana' : 'Soal Berikutnya',
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(width: 7),
-              Icon(
-                isLast
-                    ? Icons.emoji_events_rounded
-                    : Icons.arrow_forward_rounded,
-                size: 19,
-                color: Colors.white,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSiagaAssistant() {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(14, 4, 14, 12),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppPalette.lineBorder, width: 2),
-        boxShadow: const [
-          BoxShadow(
-            color: AppPalette.shadow3D,
-            offset: Offset(0, 4),
-            blurRadius: 0,
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: AppPalette.skyMist,
-              shape: BoxShape.circle,
-              border: Border.all(color: AppPalette.skySoft, width: 1.5),
-            ),
-            padding: const EdgeInsets.all(4),
-            child: CustomPaint(
-              painter: TurtlePainter(
-                expression: _isAnswered
-                    ? TurtleExpression.happy
-                    : TurtleExpression.alert,
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text(
-                  'Kura Siaga:',
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w900,
-                    color: AppPalette.skyDeep,
-                  ),
-                ),
-                Text(
-                  _siagaMessage,
-                  style: const TextStyle(
-                    fontSize: 12.2,
-                    fontWeight: FontWeight.w700,
-                    color: AppPalette.navy,
-                    height: 1.4,
-                  ),
-                ),
-              ],
+              height: 1.45,
             ),
           ),
         ],

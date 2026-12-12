@@ -1,67 +1,66 @@
 import 'package:flutter/material.dart';
+import 'app_palette.dart';
 
 class AppTheme {
-  // Warna Utama (Palet Ramah Siswa & Aksen Keselamatan Siaga Bencana)
-  static const Color primaryColor =
-      Color(0xFF006699); // Blue Oceanic (Maluku Utara)
-  static const Color secondaryColor =
-      Color(0xFFFF8C00); // Safety Orange (Mitigasi Gempa)
-  static const Color accentColor = Color(0xFF2EC4B6); // Tosca Bahari
-  static const Color dangerColor = Color(0xFFE63946); // Merah Darurat
-  static const Color successColor = Color(0xFF2A9D8F); // Hijau Aman
-  static const Color warningColor = Color(0xFFE9C46A); // Kuning Waspada
+  static const Color primaryColor = AppPalette.crimson;
+  static const Color secondaryColor = AppPalette.sunny;
+  static const Color accentColor = AppPalette.coral;
+  static const Color dangerColor = AppPalette.seismoRed;
+  static const Color successColor = AppPalette.mintDeep;
+  static const Color warningColor = AppPalette.sunnyDeep;
 
-  static const Color backgroundColor = Color(0xFFF4F8FA);
-  static const Color surfaceColor = Colors.white;
-  static const Color textPrimary = Color(0xFF1E293B);
-  static const Color textSecondary = Color(0xFF64748B);
+  static const Color backgroundColor = AppPalette.cream;
+  static const Color surfaceColor = AppPalette.cardBg;
+  static const Color textPrimary = AppPalette.navy;
+  static const Color textSecondary = AppPalette.inkSoft;
 
   static ThemeData get lightTheme {
     return ThemeData(
       useMaterial3: true,
-      scaffoldBackgroundColor: backgroundColor,
-      primaryColor: primaryColor,
+      scaffoldBackgroundColor: AppPalette.cream,
+      primaryColor: AppPalette.crimson,
       colorScheme: const ColorScheme.light(
-        primary: primaryColor,
-        secondary: secondaryColor,
-        error: dangerColor,
-        surface: surfaceColor,
+        primary: AppPalette.crimson,
+        secondary: AppPalette.sunny,
+        error: AppPalette.seismoRed,
+        surface: AppPalette.cardBg,
         onPrimary: Colors.white,
-        onSecondary: Colors.white,
-        onSurface: textPrimary,
+        onSecondary: AppPalette.navy,
+        onSurface: AppPalette.navy,
       ),
       appBarTheme: const AppBarTheme(
-        backgroundColor: primaryColor,
+        backgroundColor: AppPalette.quakeBgTop,
         foregroundColor: Colors.white,
         elevation: 0,
         centerTitle: true,
         titleTextStyle: TextStyle(
-          fontSize: 18,
-          fontWeight: FontWeight.bold,
+          fontFamily: 'Anton',
+          fontSize: 20,
+          letterSpacing: 1.0,
           color: Colors.white,
-          letterSpacing: 0.5,
         ),
       ),
       cardTheme: CardThemeData(
-        color: surfaceColor,
-        elevation: 2,
-        shadowColor: Colors.black.withOpacity(0.08),
+        color: AppPalette.cardBg,
+        elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(20),
+          side: const BorderSide(color: AppPalette.lineBorder, width: 1.5),
         ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          elevation: 2,
-          backgroundColor: secondaryColor,
+          elevation: 0,
+          backgroundColor: AppPalette.crimson,
           foregroundColor: Colors.white,
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(16),
           ),
           textStyle: const TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
+            fontSize: 15,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 0.5,
           ),
         ),
       ),

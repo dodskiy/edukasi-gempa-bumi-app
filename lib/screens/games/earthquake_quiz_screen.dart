@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import '../../data/earthquake_quiz_data.dart';
 import '../../models/quiz_model.dart';
 import '../../theme/app_palette.dart';
-import '../../widgets/turtle_painter.dart';
+import '../../widgets/seismic_ui.dart';
 
 enum EarthquakeQuizMode { preTest, postTest }
 
@@ -142,151 +142,39 @@ class _EarthquakeQuizScreenState extends State<EarthquakeQuizScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFCFEBFA),
-      body: SafeArea(
-        bottom: false,
-        child: Center(
-          child: Container(
-            constraints: const BoxConstraints(maxWidth: 480),
-            color: AppPalette.cream,
-            child: Column(
-              children: [
-                _buildTopBar(),
-                Expanded(
-                  child: SingleChildScrollView(
-                    physics: const BouncingScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 26),
-                    child: _finished ? _buildResult() : _buildQuestionPage(),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  // ================= TOP BAR =================
-  Widget _buildTopBar() {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: AppPalette.headerGradient,
-        borderRadius: BorderRadius.only(
-          bottomLeft: Radius.circular(26),
-          bottomRight: Radius.circular(26),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Color(0x3331355A),
-            blurRadius: 12,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
-      child: Row(
+    return SeismicScreenShell(
+      child: Column(
         children: [
-          Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: () {
-                HapticFeedback.lightImpact();
-                Navigator.of(context).pop(
-                  EarthquakeQuizResult(correct: 0, total: _total),
-                );
-              },
-              borderRadius: BorderRadius.circular(50),
-              child: Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.2),
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.4),
-                    width: 2,
-                  ),
-                ),
-                alignment: Alignment.center,
-                child: const Icon(
-                  Icons.arrow_back_rounded,
-                  color: Colors.white,
-                  size: 19,
+          SeismicHeaderBar(
+            eyebrow: _isPost ? 'EVALUASI SETELAH SIMULASI' : 'UJIAN AWAL SIMULASI',
+            title: _isPost ? 'Post-Test' : 'Pre-Test',
+            onBack: () {
+              HapticFeedback.lightImpact();
+              Navigator.of(context).pop(
+                EarthquakeQuizResult(correct: 0, total: _total),
+              );
+            },
+            trailing: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: AppPalette.sunny,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                '${_index + 1}/$_total',
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w900,
+                  color: AppPalette.navy,
                 ),
               ),
             ),
           ),
-          const SizedBox(width: 11),
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.22),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.45),
-                width: 1.6,
-              ),
-            ),
-            alignment: Alignment.center,
-            child: Icon(
-              _isPost ? Icons.verified_rounded : Icons.assignment_rounded,
-              size: 22,
-              color: Colors.white,
-            ),
-          ),
-          const SizedBox(width: 10),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _isPost ? 'Post-Test' : 'Pre-Test',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 17,
-                    height: 1.15,
-                    fontWeight: FontWeight.w900,
-                    color: Colors.white,
-                  ),
-                ),
-                const SizedBox(height: 1),
-                Text(
-                  _isPost
-                      ? 'Uji pemahaman setelah bermain'
-                      : 'Cek pengetahuan awalmu',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFFE6F8FF),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.22),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.4),
-              ),
-            ),
-            child: Text(
-              '$_total SOAL',
-              style: const TextStyle(
-                fontSize: 9.5,
-                fontWeight: FontWeight.w900,
-                color: Colors.white,
-                letterSpacing: 0.4,
-              ),
+            child: SingleChildScrollView(
+              physics: const BouncingScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 26),
+              child: _finished ? _buildResult() : _buildQuestionPage(),
             ),
           ),
         ],
@@ -351,8 +239,10 @@ class _EarthquakeQuizScreenState extends State<EarthquakeQuizScreen> {
               ),
             ),
             padding: const EdgeInsets.all(4),
-            child: const CustomPaint(
-              painter: TurtlePainter(expression: TurtleExpression.happy),
+            child: Icon(
+              _isPost ? Icons.verified_rounded : Icons.tips_and_updates_rounded,
+              color: _accentDeep,
+              size: 20,
             ),
           ),
           const SizedBox(width: 9),
@@ -361,7 +251,7 @@ class _EarthquakeQuizScreenState extends State<EarthquakeQuizScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Kata Kura Siaga',
+                  'Tips Siaga',
                   style: TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.w900,
